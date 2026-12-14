@@ -6,17 +6,28 @@ import {
   Download,
   ExternalLink,
   HardDrive,
+  Lock,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  Unlock,
   Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Input } from "@/components/ui/input";
 import { ResponsiveSheet } from "@/components/ui/responsive-sheet";
 import { useToast } from "@/contexts/ToastContext";
 import { GITHUB_REPO_URL } from "@/lib/app-info";
 import { deviceStore } from "@/lib/device-store";
+import { saveOrShareTextFile } from "@/lib/export-file";
 import { toBanglaNumber } from "@/lib/format";
+import {
+  disablePinLock,
+  enablePinLock,
+  isPinLockEnabled,
+  lockCurrentSession,
+} from "@/lib/pin-lock";
 
 interface BackupSheetProps {
   open: boolean;
@@ -28,21 +39,35 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
-  const handleExportBackup = () => {
-    const json = deviceStore.exportBackupJson();
-    const blob = new Blob([json], { type: "application/json;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `bhromon-khata-backup-${dateStamp}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast("ডিভাইস ব্যাকআপ ডাউনলোড হয়েছে ✓");
+  const [pinEnabled, setPinEnabled] = useState<boolean>(() => isPinLockEnabled());
+  const [pinDraft, setPinDraft] = useState("");
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  const handleExportBackup = async () => {
+    setError(null);
+    setExporting(true);
+    try {
+      const json = await deviceStore.exportFullBackupJson();
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const mode = await saveOrShareTextFile({
+        filename: `bhromon-khata-backup-${dateStamp}.json`,
+        content: json,
+        mimeType: "application/json;charset=utf-8;",
+        shareTitle: "ভ্রমণ খাতা পূর্ণ ব্যাকআপ",
+      });
+      showToast(
+        mode === "native-share"
+          ? "ব্যাকআপ ফাইল শেয়ার অপশন খোলা হয়েছে ✓"
+          : "ডিভাইস ব্যাকআপ ডাউনলোড হয়েছে ✓"
+      );
+    } catch {
+      setError("ব্যাকআপ তৈরি করতে সমস্যা হয়েছে।");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -78,12 +103,37 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
     showToast("এই ডিভাইসের সব ডেটা মুছে ফেলা হয়েছে");
   };
 
+  const handleEnablePin = async () => {
+    setPinError(null);
+    try {
+      await enablePinLock(pinDraft.trim());
+      setPinEnabled(true);
+      setPinDraft("");
+      showToast("৪ সংখ্যার প্রাইভেসি পিন চালু হয়েছে ✓");
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : "পিন সেট করা যায়নি।");
+    }
+  };
+
+  const handleDisablePin = () => {
+    disablePinLock();
+    setPinEnabled(false);
+    setPinError(null);
+    showToast("পিন লক বন্ধ করা হয়েছে");
+  };
+
+  const handleLockNow = () => {
+    lockCurrentSession();
+    onOpenChange(false);
+    window.location.reload();
+  };
+
   return (
     <>
       <ResponsiveSheet
         open={open}
         onOpenChange={onOpenChange}
-        title="ডিভাইস ডেটা ও ব্যাকআপ"
+        title="ডিভাইস ডেটা, ব্যাকআপ ও নিরাপত্তা"
         description="আপনার সব ভ্রমণের হিসাব কেবল এই ডিভাইসেই সংরক্ষিত থাকে — কোনো আলাদা ডেটাবেস বা সার্ভার নেই।"
       >
         <div className="space-y-4">
@@ -100,18 +150,18 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/55 p-4 space-y-1.5">
             <div className="flex items-center gap-2 text-sm font-bold text-[var(--foreground)]">
               <HardDrive className="h-4 w-4 text-[var(--primary)]" />
-              ১০০% অন-ডিভাইস স্টোরেজ (সম্পূর্ণ অফলাইন)
+              ১০০% অন-ডিভাইস স্টোরেজ (IndexedDB + LocalStorage)
             </div>
             <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-              যে ফোনে বা ব্রাউজারে অ্যাপটি ব্যবহার করবেন, সব ডেটা কেবল সেই ডিভাইসের ভেতরেই থাকবে।
-              ফোন পরিবর্তন করলে নিচ থেকে ব্যাকআপ ডাউনলোড করে অন্য ডিভাইসে রিস্টোর করতে পারবেন।
+              আপনার সব হিসাব ও রসিদের ছবি কেবল এই ডিভাইসেই সংরক্ষিত থাকে। ফোন পরিবর্তন করলে
+              নিচ থেকে ব্যাকআপ নিয়ে অন্য ডিভাইসে রিস্টোর করতে পারবেন।
             </p>
           </div>
 
           <div className="grid gap-2.5 sm:grid-cols-2">
-            <Button type="button" onClick={handleExportBackup} className="w-full">
+            <Button type="button" onClick={() => void handleExportBackup()} disabled={exporting} className="w-full">
               <Download className="h-4 w-4" />
-              ব্যাকআপ ডাউনলোড (JSON)
+              {exporting ? "তৈরি হচ্ছে…" : "পূর্ণ ব্যাকআপ (JSON)"}
             </Button>
             <Button
               type="button"
@@ -131,12 +181,58 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
             />
           </div>
 
+          {/* 4-digit Privacy PIN Lock */}
           <div className="rounded-2xl border border-[var(--border)] p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-semibold">
-                <Database className="h-4 w-4 text-[var(--primary)]" />
-                নমুনা হিসাব ও ডেটা রিসেট
+                {pinEnabled ? (
+                  <Lock className="h-4 w-4 text-[var(--positive)]" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4 text-[var(--primary)]" />
+                )}
+                প্রাইভেসি পিন লক (৪ সংখ্যা)
               </div>
+              {pinEnabled && (
+                <span className="text-xs font-bold text-[var(--positive)]">চালু আছে ✓</span>
+              )}
+            </div>
+
+            {pinEnabled ? (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={handleLockNow}>
+                  <Lock className="h-3.5 w-3.5" />
+                  এখনই লক করুন
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={handleDisablePin}>
+                  <Unlock className="h-3.5 w-3.5" />
+                  পিন লক বন্ধ করুন
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  <Input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="৪ সংখ্যার পিন (যেমন: 1234)"
+                    value={pinDraft}
+                    onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                    className="h-9 text-xs"
+                  />
+                  <Button type="button" size="sm" className="h-9 shrink-0" onClick={() => void handleEnablePin()}>
+                    সেট করুন
+                  </Button>
+                </div>
+                {pinError && <p className="text-xs text-[var(--negative)]">{pinError}</p>}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border)] p-4 space-y-2.5">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <Database className="h-4 w-4 text-[var(--primary)]" />
+              নমুনা হিসাব ও ডেটা রিসেট
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline" onClick={handleLoadSample}>
@@ -178,7 +274,7 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
         open={clearConfirmOpen}
         onOpenChange={setClearConfirmOpen}
         title="এই ডিভাইসের সব ডেটা মুছে ফেলবেন?"
-        description="এতে আপনার সব ভ্রমণ, খরচ, জমা ও বন্ধুর তালিকা এই ডিভাইস থেকে স্থায়ীভাবে মুছে যাবে। আগে ব্যাকআপ ডাউনলোড করে নিতে পারেন।"
+        description="এতে আপনার সব ভ্রমণ, খরচ, জমা, রসিদের ছবি ও বন্ধুর তালিকা এই ডিভাইস থেকে স্থায়ীভাবে মুছে যাবে।"
         onConfirm={handleClearAll}
       />
     </>

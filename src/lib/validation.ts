@@ -12,7 +12,7 @@ export const MAX_NOTE = 500;
 export const MAX_AMOUNT = 100_000_000;
 
 const VALID_CATEGORIES = new Set<string>(EXPENSE_CATEGORIES.map((c) => c.id));
-const VALID_SPLIT_TYPES = new Set<string>(["equal", "selected", "custom"]);
+const VALID_SPLIT_TYPES = new Set<string>(["equal", "selected", "custom", "percentage", "ratio"]);
 
 export interface TripInput {
   title: string;

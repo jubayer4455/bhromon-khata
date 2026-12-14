@@ -1,8 +1,19 @@
+import {
+  clearAllIdb,
+  deleteReceiptImage,
+  getReceiptsMap,
+  idbGetDbSnapshot,
+  idbPutDbSnapshot,
+  saveReceiptImage,
+} from "@/lib/indexed-db";
 import type {
+  ChecklistCategory,
   ExpenseCategory,
+  PublicTripSummary,
   SplitType,
   Trip,
   TripBundle,
+  TripChecklistItem,
   TripContribution,
   TripExpense,
   TripExpenseShare,
@@ -22,7 +33,52 @@ export interface DeviceDatabase {
   shares: TripExpenseShare[];
   contributions: TripContribution[];
   settlements: TripSettlement[];
+  checklists: TripChecklistItem[];
 }
+
+export type ChecklistPresetKey = "general" | "beach" | "hill" | "foreign";
+
+export const CHECKLIST_PRESETS: Record<
+  ChecklistPresetKey,
+  { label: string; items: Array<{ title: string; category: ChecklistCategory }> }
+> = {
+  general: {
+    label: "সাধারণ ট্যুর",
+    items: [
+      { title: "বাস / ট্রেনের টিকিট কনফার্মেশন", category: "booking" },
+      { title: "হোটেল বা রিসোর্ট বুকিং যাচাই", category: "booking" },
+      { title: "পাওয়ার ব্যাংক ও চার্জার নেওয়া", category: "packing" },
+      { title: "এনআইডি কার্ড ও প্রয়োজনীয় ওষুধ", category: "prep" },
+    ],
+  },
+  beach: {
+    label: "সমুদ্র ও দ্বীপ",
+    items: [
+      { title: "জাহাজ / ট্রলারের সময়সূচি ও টিকিট", category: "booking" },
+      { title: "সানস্ক্রিন, চশমা ও ওয়াটারপ্রুফ পাউচ", category: "packing" },
+      { title: "বাড়তি হালকা কাপড় ও তোয়ালে", category: "packing" },
+      { title: "নগদ টাকা রাখা (দ্বীপে এটিএম কম)", category: "prep" },
+    ],
+  },
+  hill: {
+    label: "পাহাড় ও ট্রেকিং",
+    items: [
+      { title: "স্থানীয় গাইড ও চাঁদের গাড়ি বুকিং", category: "booking" },
+      { title: "ভালো গ্রিপের জুতা ও ট্রেকিং ব্যাগ", category: "packing" },
+      { title: "মশা-জোঁক প্রতিরোধক ও ফাস্ট-এইড", category: "prep" },
+      { title: "এনআইডি কপি (চেকপোস্টের জন্য)", category: "prep" },
+    ],
+  },
+  foreign: {
+    label: "বিদেশ ভ্রমণ",
+    items: [
+      { title: "পাসপোর্ট, ভিসা ও হোটেল ভাউচার প্রিন্ট", category: "prep" },
+      { title: "বিমান টিকিট ও বোর্ডিং তথ্য", category: "booking" },
+      { title: "ডলার / স্থানীয় মুদ্রা এনডোর্সমেন্ট", category: "prep" },
+      { title: "রোমিং বা লোকাল সিম ও ইউনিভার্সাল অ্যাডাপ্টার", category: "packing" },
+    ],
+  },
+};
 
 function uid(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -41,13 +97,27 @@ function nowIso(): string {
 
 function createEmptyDb(): DeviceDatabase {
   return {
-    version: 1,
+    version: 2,
     trips: [],
     friends: [],
     expenses: [],
     shares: [],
     contributions: [],
     settlements: [],
+    checklists: [],
+  };
+}
+
+function normalizeDb(parsed: Partial<DeviceDatabase>): DeviceDatabase {
+  return {
+    version: 2,
+    trips: Array.isArray(parsed.trips) ? parsed.trips : [],
+    friends: Array.isArray(parsed.friends) ? parsed.friends : [],
+    expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+    shares: Array.isArray(parsed.shares) ? parsed.shares : [],
+    contributions: Array.isArray(parsed.contributions) ? parsed.contributions : [],
+    settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [],
+    checklists: Array.isArray(parsed.checklists) ? parsed.checklists : [],
   };
 }
 
@@ -65,7 +135,7 @@ export function buildSampleTripData(): DeviceDatabase {
   const ts = nowIso();
 
   return {
-    version: 1,
+    version: 2,
     trips: [
       {
         id: tripId,
@@ -168,6 +238,11 @@ export function buildSampleTripData(): DeviceDatabase {
       { id: uid(), user_id: DEVICE_USER_ID, trip_id: tripId, friend_id: f4, amount: 3000, received_on: "2026-12-10", note: "অগ্রিম জমা", created_at: ts },
     ],
     settlements: [],
+    checklists: [
+      { id: uid(), user_id: DEVICE_USER_ID, trip_id: tripId, title: "বাসের রিটার্ন টিকিট নিশ্চিত করা", category: "booking", completed: true, created_at: ts },
+      { id: uid(), user_id: DEVICE_USER_ID, trip_id: tripId, title: "রিসোর্ট বুকিং স্লিপ ও এনআইডি", category: "prep", completed: true, created_at: ts },
+      { id: uid(), user_id: DEVICE_USER_ID, trip_id: tripId, title: "সানস্ক্রিন ও পাওয়ার ব্যাংক নেওয়া", category: "packing", completed: false, created_at: ts },
+    ],
   };
 }
 
@@ -175,32 +250,14 @@ function loadDb(): DeviceDatabase {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<DeviceDatabase>;
-      return {
-        version: 1,
-        trips: Array.isArray(parsed.trips) ? parsed.trips : [],
-        friends: Array.isArray(parsed.friends) ? parsed.friends : [],
-        expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
-        shares: Array.isArray(parsed.shares) ? parsed.shares : [],
-        contributions: Array.isArray(parsed.contributions) ? parsed.contributions : [],
-        settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [],
-      };
+      return normalizeDb(JSON.parse(raw) as Partial<DeviceDatabase>);
     }
 
-    // Migrate any pre-existing legacy local data seamlessly if present
     const legacyRaw = localStorage.getItem(LEGACY_DEMO_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as Partial<DeviceDatabase>;
       if (Array.isArray(legacy.trips) && legacy.trips.length > 0) {
-        const migrated: DeviceDatabase = {
-          version: 1,
-          trips: legacy.trips,
-          friends: Array.isArray(legacy.friends) ? legacy.friends : [],
-          expenses: Array.isArray(legacy.expenses) ? legacy.expenses : [],
-          shares: Array.isArray(legacy.shares) ? legacy.shares : [],
-          contributions: Array.isArray(legacy.contributions) ? legacy.contributions : [],
-          settlements: Array.isArray(legacy.settlements) ? legacy.settlements : [],
-        };
+        const migrated = normalizeDb(legacy);
         saveDb(migrated);
         return migrated;
       }
@@ -216,9 +273,27 @@ function loadDb(): DeviceDatabase {
 
 function saveDb(db: DeviceDatabase): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+  void idbPutDbSnapshot(db);
 }
 
 export const deviceStore = {
+  async hydrateFromIndexedDb(): Promise<boolean> {
+    const current = loadDb();
+    if (current.trips.length > 0) {
+      void idbPutDbSnapshot(current);
+      return false;
+    }
+    const idbSnap = await idbGetDbSnapshot();
+    if (idbSnap && typeof idbSnap === "object") {
+      const candidate = normalizeDb(idbSnap as Partial<DeviceDatabase>);
+      if (candidate.trips.length > 0) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(candidate));
+        return true;
+      }
+    }
+    return false;
+  },
+
   listTrips(): Trip[] {
     const db = loadDb();
     return [...db.trips].sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -242,7 +317,10 @@ export const deviceStore = {
     const settlements = db.settlements
       .filter((st) => st.trip_id === tripId)
       .sort((a, b) => b.settled_on.localeCompare(a.settled_on) || b.created_at.localeCompare(a.created_at));
-    return { trip, friends, expenses, shares, contributions, settlements };
+    const checklist = db.checklists
+      .filter((item) => item.trip_id === tripId)
+      .sort((a, b) => Number(a.completed) - Number(b.completed) || a.created_at.localeCompare(b.created_at));
+    return { trip, friends, expenses, shares, contributions, settlements, checklist };
   },
 
   listUserFriendNames(): string[] {
@@ -316,13 +394,18 @@ export const deviceStore = {
 
   deleteTrip(tripId: string): void {
     const db = loadDb();
-    const expenseIds = new Set(db.expenses.filter((e) => e.trip_id === tripId).map((e) => e.id));
+    const tripExpenses = db.expenses.filter((e) => e.trip_id === tripId);
+    for (const exp of tripExpenses) {
+      if (exp.receipt_id) void deleteReceiptImage(exp.receipt_id);
+    }
+    const expenseIds = new Set(tripExpenses.map((e) => e.id));
     db.trips = db.trips.filter((t) => t.id !== tripId);
     db.friends = db.friends.filter((f) => f.trip_id !== tripId);
     db.expenses = db.expenses.filter((e) => e.trip_id !== tripId);
     db.shares = db.shares.filter((s) => !expenseIds.has(s.expense_id));
     db.contributions = db.contributions.filter((c) => c.trip_id !== tripId);
     db.settlements = db.settlements.filter((st) => st.trip_id !== tripId);
+    db.checklists = db.checklists.filter((item) => item.trip_id !== tripId);
     saveDb(db);
   },
 
@@ -382,6 +465,7 @@ export const deviceStore = {
       if (!exp) continue;
       const remShares = db.shares.filter((s) => s.expense_id === expId);
       if (remShares.length === 0) {
+        if (exp.receipt_id) void deleteReceiptImage(exp.receipt_id);
         db.expenses = db.expenses.filter((e) => e.id !== expId);
       } else {
         const base = Math.floor(exp.amount / remShares.length);
@@ -411,6 +495,10 @@ export const deviceStore = {
     split_type: SplitType;
     spent_on: string;
     note: string | null;
+    receipt_id?: string | null;
+    foreign_amount?: number | null;
+    foreign_currency?: string | null;
+    exchange_rate?: number | null;
     shares: Array<{ friend_id: string; share_amount: number }>;
   }): TripExpense {
     const db = loadDb();
@@ -420,8 +508,12 @@ export const deviceStore = {
     if (input.expenseId) {
       const idx = db.expenses.findIndex((e) => e.id === input.expenseId);
       if (idx === -1) throw new Error("খরচটি পাওয়া যায়নি।");
+      const prev = db.expenses[idx];
+      if (prev.receipt_id && input.receipt_id !== prev.receipt_id) {
+        void deleteReceiptImage(prev.receipt_id);
+      }
       expense = {
-        ...db.expenses[idx],
+        ...prev,
         title: input.title.trim(),
         place: input.place?.trim() || null,
         category: input.category,
@@ -430,6 +522,10 @@ export const deviceStore = {
         split_type: input.split_type,
         spent_on: input.spent_on,
         note: input.note?.trim() || null,
+        receipt_id: input.receipt_id !== undefined ? input.receipt_id : prev.receipt_id ?? null,
+        foreign_amount: input.foreign_amount ?? null,
+        foreign_currency: input.foreign_currency ?? null,
+        exchange_rate: input.exchange_rate ?? null,
       };
       db.expenses[idx] = expense;
       db.shares = db.shares.filter((s) => s.expense_id !== expense.id);
@@ -446,6 +542,10 @@ export const deviceStore = {
         split_type: input.split_type,
         spent_on: input.spent_on,
         note: input.note?.trim() || null,
+        receipt_id: input.receipt_id ?? null,
+        foreign_amount: input.foreign_amount ?? null,
+        foreign_currency: input.foreign_currency ?? null,
+        exchange_rate: input.exchange_rate ?? null,
         created_at: ts,
       };
       db.expenses.push(expense);
@@ -468,6 +568,10 @@ export const deviceStore = {
 
   deleteExpense(expenseId: string): void {
     const db = loadDb();
+    const target = db.expenses.find((e) => e.id === expenseId);
+    if (target?.receipt_id) {
+      void deleteReceiptImage(target.receipt_id);
+    }
     db.expenses = db.expenses.filter((e) => e.id !== expenseId);
     db.shares = db.shares.filter((s) => s.expense_id !== expenseId);
     saveDb(db);
@@ -547,6 +651,75 @@ export const deviceStore = {
     saveDb(db);
   },
 
+  addChecklistItem(
+    tripId: string,
+    title: string,
+    category: ChecklistCategory = "prep"
+  ): TripChecklistItem {
+    const trimmed = title.trim();
+    if (!trimmed) throw new Error("চেকলিস্টের আইটেমের নাম লিখুন।");
+    if (trimmed.length > 120) throw new Error("নাম সর্বোচ্চ ১২০ অক্ষরের মধ্যে হতে হবে।");
+    const db = loadDb();
+    const row: TripChecklistItem = {
+      id: uid(),
+      user_id: DEVICE_USER_ID,
+      trip_id: tripId,
+      title: trimmed,
+      category,
+      completed: false,
+      created_at: nowIso(),
+    };
+    db.checklists.push(row);
+    saveDb(db);
+    return row;
+  },
+
+  toggleChecklistItem(itemId: string): TripChecklistItem {
+    const db = loadDb();
+    const idx = db.checklists.findIndex((c) => c.id === itemId);
+    if (idx === -1) throw new Error("আইটেমটি পাওয়া যায়নি।");
+    db.checklists[idx] = {
+      ...db.checklists[idx],
+      completed: !db.checklists[idx].completed,
+    };
+    saveDb(db);
+    return db.checklists[idx];
+  },
+
+  deleteChecklistItem(itemId: string): void {
+    const db = loadDb();
+    db.checklists = db.checklists.filter((c) => c.id !== itemId);
+    saveDb(db);
+  },
+
+  applyChecklistPreset(tripId: string, presetKey: ChecklistPresetKey): number {
+    const preset = CHECKLIST_PRESETS[presetKey];
+    if (!preset) return 0;
+    const db = loadDb();
+    const existingTitles = new Set(
+      db.checklists
+        .filter((c) => c.trip_id === tripId)
+        .map((c) => c.title.trim().toLowerCase())
+    );
+    const ts = nowIso();
+    let added = 0;
+    for (const item of preset.items) {
+      if (existingTitles.has(item.title.toLowerCase())) continue;
+      db.checklists.push({
+        id: uid(),
+        user_id: DEVICE_USER_ID,
+        trip_id: tripId,
+        title: item.title,
+        category: item.category,
+        completed: false,
+        created_at: ts,
+      });
+      added++;
+    }
+    if (added > 0) saveDb(db);
+    return added;
+  },
+
   loadSampleTrip(): Trip {
     const db = loadDb();
     const sample = buildSampleTripData();
@@ -556,8 +729,109 @@ export const deviceStore = {
     db.shares.push(...sample.shares);
     db.contributions.push(...sample.contributions);
     db.settlements.push(...sample.settlements);
+    db.checklists.push(...sample.checklists);
     saveDb(db);
     return sample.trips[0];
+  },
+
+  importPublicSummaryAsNewTrip(summary: PublicTripSummary): Trip {
+    const db = loadDb();
+    const ts = nowIso();
+    const newTripId = uid();
+    const friendIdMap = new Map<string, string>();
+    const expenseIdMap = new Map<string, string>();
+
+    const trip: Trip = {
+      id: newTripId,
+      user_id: DEVICE_USER_ID,
+      title: summary.trip.title,
+      destination: summary.trip.destination ?? null,
+      start_date: summary.trip.start_date ?? null,
+      end_date: summary.trip.end_date ?? null,
+      currency: summary.trip.currency || "BDT",
+      budget: summary.trip.budget ?? null,
+      share_token: null,
+      is_public: false,
+      created_at: ts,
+    };
+    db.trips.push(trip);
+
+    for (const fr of summary.friends) {
+      const nextId = uid();
+      friendIdMap.set(fr.id, nextId);
+      db.friends.push({
+        id: nextId,
+        user_id: DEVICE_USER_ID,
+        trip_id: newTripId,
+        name: fr.name,
+        phone: null,
+        created_at: ts,
+      });
+    }
+
+    for (const ex of summary.expenses) {
+      const nextExpId = uid();
+      expenseIdMap.set(ex.id, nextExpId);
+      db.expenses.push({
+        id: nextExpId,
+        user_id: DEVICE_USER_ID,
+        trip_id: newTripId,
+        title: ex.title,
+        place: ex.place ?? null,
+        category: ex.category,
+        amount: Number(ex.amount),
+        paid_by: ex.paid_by === "fund" ? "fund" : (friendIdMap.get(ex.paid_by) ?? "fund"),
+        split_type: ex.split_type,
+        spent_on: ex.spent_on,
+        note: null,
+        created_at: ts,
+      });
+    }
+
+    for (const sh of summary.shares) {
+      const mappedExp = expenseIdMap.get(sh.expense_id);
+      const mappedFriend = friendIdMap.get(sh.friend_id);
+      if (!mappedExp || !mappedFriend) continue;
+      db.shares.push({
+        id: uid(),
+        user_id: DEVICE_USER_ID,
+        expense_id: mappedExp,
+        friend_id: mappedFriend,
+        share_amount: Number(sh.share_amount),
+        created_at: ts,
+      });
+    }
+
+    for (const c of summary.contributions) {
+      const mappedFriend = friendIdMap.get(c.friend_id);
+      if (!mappedFriend) continue;
+      db.contributions.push({
+        id: uid(),
+        user_id: DEVICE_USER_ID,
+        trip_id: newTripId,
+        friend_id: mappedFriend,
+        amount: Number(c.amount),
+        received_on: c.received_on,
+        note: null,
+        created_at: ts,
+      });
+    }
+
+    for (const st of summary.settlements) {
+      db.settlements.push({
+        id: uid(),
+        user_id: DEVICE_USER_ID,
+        trip_id: newTripId,
+        from_friend_id: st.from_friend_id ? (friendIdMap.get(st.from_friend_id) ?? null) : null,
+        to_friend_id: st.to_friend_id ? (friendIdMap.get(st.to_friend_id) ?? null) : null,
+        amount: Number(st.amount),
+        settled_on: st.settled_on,
+        created_at: ts,
+      });
+    }
+
+    saveDb(db);
+    return trip;
   },
 
   exportBackupJson(): string {
@@ -573,10 +847,49 @@ export const deviceStore = {
     );
   },
 
+  async exportFullBackupJson(): Promise<string> {
+    const db = loadDb();
+    const receiptIds = db.expenses
+      .map((e) => e.receipt_id)
+      .filter((id): id is string => Boolean(id));
+    const receipts = await getReceiptsMap(receiptIds);
+    return JSON.stringify(
+      {
+        app: "ভ্রমণ খাতা (TripMate)",
+        exportedAt: nowIso(),
+        ...db,
+        receipts,
+      },
+      null,
+      2
+    );
+  },
+
+  exportSingleTripJson(tripId: string): string {
+    const bundle = this.getTripBundle(tripId);
+    if (!bundle) throw new Error("এই ভ্রমণটি পাওয়া যায়নি।");
+    return JSON.stringify(
+      {
+        app: "ভ্রমণ খাতা (TripMate)",
+        exportedAt: nowIso(),
+        version: 2,
+        trips: [bundle.trip],
+        friends: bundle.friends,
+        expenses: bundle.expenses,
+        shares: bundle.shares,
+        contributions: bundle.contributions,
+        settlements: bundle.settlements,
+        checklists: bundle.checklist,
+      },
+      null,
+      2
+    );
+  },
+
   importBackupJson(jsonText: string, mode: "merge" | "replace" = "replace"): number {
-    let parsed: Partial<DeviceDatabase>;
+    let parsed: Partial<DeviceDatabase> & { receipts?: Record<string, string> };
     try {
-      parsed = JSON.parse(jsonText) as Partial<DeviceDatabase>;
+      parsed = JSON.parse(jsonText) as Partial<DeviceDatabase> & { receipts?: Record<string, string> };
     } catch {
       throw new Error("ফাইলটি সঠিক JSON ব্যাকআপ নয়।");
     }
@@ -585,15 +898,15 @@ export const deviceStore = {
       throw new Error("ব্যাকআপ ফাইলে ভ্রমণের তথ্য পাওয়া যায়নি।");
     }
 
-    const incoming: DeviceDatabase = {
-      version: 1,
-      trips: parsed.trips,
-      friends: Array.isArray(parsed.friends) ? parsed.friends : [],
-      expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
-      shares: Array.isArray(parsed.shares) ? parsed.shares : [],
-      contributions: Array.isArray(parsed.contributions) ? parsed.contributions : [],
-      settlements: Array.isArray(parsed.settlements) ? parsed.settlements : [],
-    };
+    const incoming = normalizeDb(parsed);
+
+    if (parsed.receipts && typeof parsed.receipts === "object") {
+      for (const [rid, dataUrl] of Object.entries(parsed.receipts)) {
+        if (typeof dataUrl === "string" && dataUrl.startsWith("data:image/")) {
+          void saveReceiptImage(rid, dataUrl);
+        }
+      }
+    }
 
     if (mode === "replace") {
       saveDb(incoming);
@@ -607,6 +920,7 @@ export const deviceStore = {
     const shareIds = new Set(current.shares.map((s) => s.id));
     const contribIds = new Set(current.contributions.map((c) => c.id));
     const settleIds = new Set(current.settlements.map((s) => s.id));
+    const checkIds = new Set(current.checklists.map((c) => c.id));
 
     for (const t of incoming.trips) if (!tripIds.has(t.id)) current.trips.push(t);
     for (const f of incoming.friends) if (!friendIds.has(f.id)) current.friends.push(f);
@@ -614,6 +928,7 @@ export const deviceStore = {
     for (const s of incoming.shares) if (!shareIds.has(s.id)) current.shares.push(s);
     for (const c of incoming.contributions) if (!contribIds.has(c.id)) current.contributions.push(c);
     for (const st of incoming.settlements) if (!settleIds.has(st.id)) current.settlements.push(st);
+    for (const ch of incoming.checklists) if (!checkIds.has(ch.id)) current.checklists.push(ch);
 
     saveDb(current);
     return incoming.trips.length;
@@ -621,5 +936,6 @@ export const deviceStore = {
 
   clearAllData(): void {
     saveDb(createEmptyDb());
+    void clearAllIdb();
   },
 };

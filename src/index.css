@@ -28,6 +28,32 @@
     --radius: 1.75rem;
   }
 
+  html.dark {
+    --background: oklch(0.18 0.018 153);
+    --foreground: oklch(0.95 0.014 94);
+    --card: oklch(0.22 0.02 153);
+    --card-foreground: oklch(0.95 0.014 94);
+    --popover: oklch(0.23 0.02 153);
+    --popover-foreground: oklch(0.95 0.014 94);
+    --primary: oklch(0.59 0.125 151);
+    --primary-foreground: oklch(0.14 0.02 153);
+    --secondary: oklch(0.27 0.022 153);
+    --secondary-foreground: oklch(0.93 0.014 94);
+    --muted: oklch(0.27 0.022 153);
+    --muted-foreground: oklch(0.74 0.02 145);
+    --accent: oklch(0.3 0.032 140);
+    --accent-foreground: oklch(0.95 0.014 94);
+    --destructive: oklch(0.62 0.19 25);
+    --destructive-foreground: oklch(0.98 0.008 94);
+    --positive: oklch(0.66 0.13 151);
+    --positive-bg: oklch(0.27 0.05 151);
+    --negative: oklch(0.7 0.17 25);
+    --negative-bg: oklch(0.28 0.055 25);
+    --border: oklch(0.32 0.022 153);
+    --input: oklch(0.34 0.024 153);
+    --ring: oklch(0.59 0.125 151);
+  }
+
   * {
     border-color: var(--border);
   }
@@ -47,6 +73,12 @@
       radial-gradient(circle at 88% 15%, oklch(0.945 0.032 145 / 0.45), transparent 36%);
     min-height: 100vh;
     margin: 0;
+  }
+
+  html.dark body {
+    background-image:
+      radial-gradient(circle at 12% 8%, oklch(0.24 0.035 153 / 0.65), transparent 42%),
+      radial-gradient(circle at 88% 15%, oklch(0.22 0.03 140 / 0.45), transparent 38%);
   }
 }
 

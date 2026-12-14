@@ -1,21 +1,28 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BarChart3,
   Calculator,
+  Camera,
   CheckCircle2,
+  CheckSquare,
   Code2,
   Coins,
   Download,
   ExternalLink,
   FileSpreadsheet,
   HardDrive,
+  Lock,
   MapPin,
+  Mic,
+  QrCode,
   Receipt,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Wallet,
 } from "lucide-react";
+import { ThemeToggleButton } from "@/components/ThemeToggleButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -23,50 +30,55 @@ import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import {
   APK_DOWNLOAD_FILENAME,
   APK_DOWNLOAD_URL,
+  APK_SIZE_LABEL,
   APP_VERSION,
   GITHUB_REPO_URL,
+  toBanglaVersion,
 } from "@/lib/app-info";
-import { formatTaka, toBanglaNumber } from "@/lib/format";
+import { formatTaka } from "@/lib/format";
+
+type PreviewTab = "summary" | "settle" | "checklist" | "share";
 
 export function LandingPage() {
   useDocumentTitle("ভ্রমণ খাতা — ওপেন সোর্স অফলাইন ভ্রমণ হিসাব অ্যাপ");
+  const [previewTab, setPreviewTab] = useState<PreviewTab>("summary");
 
   const features = [
     {
       icon: Receipt,
-      title: "কোথায় কত খরচ হলো",
+      title: "কোথায় কত খরচ হলো ও বিদেশি মুদ্রা",
       description:
-        "খাবার, যাতায়াত, হোটেল, টিকিট বা কেনাকাটা—প্রতিটি খরচের স্থান, তারিখ, নোট এবং কার ভাগে কত পড়ল সব লিখে রাখুন।",
-    },
-    {
-      icon: Coins,
-      title: "কে কত টাকা দিল ও পকেট খরচ",
-      description:
-        "বন্ধুরা কে কত টাকা ট্রিপ ফান্ডে জমা দিয়েছে এবং কে নিজের পকেট থেকে খরচ করেছে—সব আলাদাভাবে হিসাব থাকবে।",
+        "খাবার, যাতায়াত, হোটেল, টিকিট বা কেনাকাটা—স্থান ও নোটসহ খরচ লিখুন। বিদেশি ট্যুরে INR/USD/THB অটো ৳-এ হিসাব হবে।",
     },
     {
       icon: Calculator,
-      title: "৩ ধরনের ভাগ ও অটো মীমাংসা",
+      title: "৫ ধরনের খরচ ভাগ ও অটো মীমাংসা",
       description:
-        "সবাই সমান, নির্বাচিতরা, বা নিজের মতো কাস্টম ভাগ—শেষে সর্বনিম্ন লেনদেনে কে কাকে কত দেবে অটোমেটিক হিসাব।",
+        "সবাই সমান, নির্বাচিতরা, কাস্টম (৳), শতাংশ (%) অথবা অনুপাত (১x, ২x)—সর্বনিম্ন লেনদেনে কে কাকে কত দেবে অটো হিসাব।",
     },
     {
-      icon: BarChart3,
-      title: "ভিজ্যুয়াল রিপোর্ট ও চার্ট",
+      icon: Camera,
+      title: "বিল/রসিদের ছবি ও বাংলা ভয়েস",
       description:
-        "খাত অনুযায়ী ডোনাট চার্ট, শীর্ষ ৮ স্থান ও দিনভিত্তিক খরচের বার চার্ট এবং বন্ধুদের সম্পূর্ণ ব্যালেন্স সারণি।",
+        "ক্যামেরা বা গ্যালারি থেকে রসিদের ছবি কম্প্রেস করে ডিভাইসেই সেভ রাখুন, অথবা বাংলায় মুখে বলে দ্রুত খরচ যোগ করুন।",
     },
     {
-      icon: FileSpreadsheet,
-      title: "PNG রিপোর্ট, WhatsApp ও CSV",
+      icon: CheckSquare,
+      title: "প্রস্তুতি ও প্যাকিং চেকলিস্ট",
       description:
-        "মেসেঞ্জার/হোয়াটসঅ্যাপ গ্রুপে পাঠাতে রিপোর্ট ছবি (PNG), টেক্সট তাগাদা মেসেজ, প্রিন্ট/PDF এবং এক্সেল CSV ডাউনলোড।",
+        "সমুদ্র, পাহাড় বা বিদেশ ভ্রমণের ১-ক্লিক চেকলিস্ট টেমপ্লেট, টিকিট-হোটেল কনফার্মেশন ও প্যাকিং অগ্রগতি ট্র্যাকিং।",
     },
     {
-      icon: HardDrive,
-      title: "ডিভাইসেই সব ডেটা (No Database)",
+      icon: QrCode,
+      title: "QR কোড, রিড-অনলি লিংক ও CSV",
       description:
-        "কোনো অ্যাকাউন্ট, লগইন বা আলাদা সার্ভার ডেটাবেস নেই। যে ফোনে ইনস্টল করবেন, ডেটা কেবল সেই ফোনের ভেতরেই সুরক্ষিত থাকবে।",
+        "কোনো সার্ভার ছাড়াই বন্ধুদের QR কোড বা শেয়ার লিংক দিন, অথবা PNG ছবি, WhatsApp তাগাদা ও Excel CSV শেয়ার করুন।",
+    },
+    {
+      icon: Lock,
+      title: "১০০% অফলাইন + পিন লক + PWA",
+      description:
+        "লগইন বা আলাদা ডেটাবেস ছাড়াই নিজস্ব ডিভাইসে (IndexedDB) সুরক্ষিত। সাথে ডার্ক মোড, ৪-সংখ্যার পিন লক ও iPhone/Web PWA।",
     },
   ];
 
@@ -84,29 +96,37 @@ export function LandingPage() {
     {
       step: "৩",
       title: "অফলাইনে হিসাব শুরু করুন",
-      text: "কোনো সাইন-ইন ছাড়াই সরাসরি ভ্রমণ ও বন্ধু যোগ করে হিসাব রাখা শুরু করুন।",
+      text: "অ্যাকাউন্ট বা ইন্টারনেট ছাড়াই বাংলা ফন্ট ও নেটিভ শেয়ার সুবিধাসহ হিসাব রাখুন।",
     },
+  ];
+
+  const previewTabs: ReadonlyArray<{ id: PreviewTab; label: string }> = [
+    { id: "summary", label: "হিসাব ও খরচ" },
+    { id: "settle", label: "মীমাংসা ও রিপোর্ট" },
+    { id: "checklist", label: "চেকলিস্ট" },
+    { id: "share", label: "QR ও রসিদ" },
   ];
 
   return (
     <div className="min-h-screen flex flex-col">
       <header className="border-b border-[var(--border)]/70 bg-[var(--card)]/85 backdrop-blur-md sticky top-0 z-30">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3.5 sm:px-8">
-          <Link to="/" className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm">
+          <Link to="/" className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm">
               <Wallet className="h-5 w-5" />
             </div>
-            <div>
-              <span className="block text-lg font-bold leading-tight text-[var(--foreground)]">
+            <div className="min-w-0">
+              <span className="block text-lg font-bold leading-tight text-[var(--foreground)] truncate">
                 ভ্রমণ খাতা
               </span>
-              <span className="block text-xs text-[var(--muted-foreground)]">
+              <span className="block text-xs text-[var(--muted-foreground)] truncate">
                 ওপেন সোর্স অফলাইন অ্যাপ
               </span>
             </div>
           </Link>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton />
             <Button asChild size="sm" variant="outline" className="hidden sm:inline-flex">
               <a href={GITHUB_REPO_URL} target="_blank" rel="noreferrer">
                 <Code2 className="h-4 w-4" />
@@ -175,20 +195,20 @@ export function LandingPage() {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)] tabular-nums-bn">
                 <span className="inline-flex items-center gap-1">
                   <Smartphone className="h-3.5 w-3.5 text-[var(--primary)]" />
-                  সংস্করণ v{toBanglaNumber(Number(APP_VERSION.split(".")[0]))}.{toBanglaNumber(0)}.{toBanglaNumber(0)} · ৩.৪ MB
+                  সংস্করণ v{toBanglaVersion(APP_VERSION)} · {APK_SIZE_LABEL}
                 </span>
-                <span>· Android 7.0+</span>
+                <span>· Android 7.0+ ও iOS/Web PWA</span>
                 <span>· কোনো অ্যাকাউন্ট বা লগইন লাগে না</span>
               </div>
             </div>
 
-            {/* App Preview Mockup */}
+            {/* Interactive App Preview Mockup */}
             <div className="lg:col-span-6">
-              <Card className="overflow-hidden border-[var(--border)] bg-[var(--card)] p-5 sm:p-7">
+              <Card className="overflow-hidden border-[var(--border)] bg-[var(--card)] p-5 sm:p-7 space-y-4">
                 <div className="flex items-center justify-between border-b border-[var(--border)]/70 pb-4">
                   <div>
                     <span className="text-xs font-semibold text-[var(--primary)]">
-                      অ্যান্ড্রয়েড অ্যাপ প্রিভিউ · এই ডিভাইসে সংরক্ষিত
+                      অ্যান্ড্রয়েড ও PWA প্রিভিউ · ডিভাইসে সংরক্ষিত
                     </span>
                     <h2 className="mt-0.5 text-xl font-bold">কক্সবাজার ট্রিপ</h2>
                     <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
@@ -206,42 +226,121 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl bg-[var(--secondary)]/70 p-3.5">
-                    <span className="text-xs text-[var(--muted-foreground)]">বন্ধুদের জমা</span>
-                    <p className="mt-1 text-lg font-bold tabular-nums-bn">
-                      {formatTaka(15000)}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl bg-[var(--positive-bg)] p-3.5">
-                    <span className="text-xs text-[var(--positive)]">হাতে আছে</span>
-                    <p className="mt-1 text-lg font-bold text-[var(--positive)] tabular-nums-bn">
-                      {formatTaka(600)}
-                    </p>
-                  </div>
+                <div className="flex flex-wrap gap-1.5 rounded-2xl bg-[var(--secondary)]/85 p-1">
+                  {previewTabs.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setPreviewTab(tab.id)}
+                      className={`flex-1 min-w-[78px] rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                        previewTab === tab.id
+                          ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm"
+                          : "text-[var(--muted-foreground)]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
                 </div>
 
-                <div className="mt-4 space-y-2.5">
-                  <div className="flex items-center justify-between rounded-2xl border border-[var(--border)]/80 bg-[var(--background)]/60 px-4 py-3">
-                    <div>
-                      <p className="text-sm font-semibold">দুপুরের সামুদ্রিক খাবার</p>
-                      <p className="text-xs text-[var(--muted-foreground)]">
-                        পৌষী রেস্তোরাঁ · রাহিম দিয়েছে · ৪ জনে ভাগ
-                      </p>
+                {previewTab === "summary" && (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-2xl bg-[var(--secondary)]/70 p-3.5">
+                        <span className="text-xs text-[var(--muted-foreground)]">বন্ধুদের জমা</span>
+                        <p className="mt-1 text-lg font-bold tabular-nums-bn">
+                          {formatTaka(15000)}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl bg-[var(--positive-bg)] p-3.5">
+                        <span className="text-xs text-[var(--positive)]">হাতে আছে</span>
+                        <p className="mt-1 text-lg font-bold text-[var(--positive)] tabular-nums-bn">
+                          {formatTaka(600)}
+                        </p>
+                      </div>
                     </div>
-                    <span className="font-bold tabular-nums-bn">{formatTaka(2400)}</span>
-                  </div>
 
-                  <div className="flex items-center justify-between rounded-2xl border border-emerald-200/80 bg-[var(--positive-bg)]/60 px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-[var(--positive)] shrink-0" />
-                      <p className="text-sm font-semibold">নাফিস → রাহিম</p>
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between rounded-2xl border border-[var(--border)]/80 bg-[var(--background)]/60 px-4 py-3">
+                        <div>
+                          <p className="text-sm font-semibold">দুপুরের সামুদ্রিক খাবার</p>
+                          <p className="text-xs text-[var(--muted-foreground)]">
+                            পৌষী রেস্তোরাঁ · রাহিম দিয়েছে · ৪ জনে ভাগ · রসিদ যুক্ত
+                          </p>
+                        </div>
+                        <span className="font-bold tabular-nums-bn">{formatTaka(2400)}</span>
+                      </div>
+                      <div className="flex items-center justify-between rounded-2xl border border-[var(--border)]/80 bg-[var(--background)]/60 px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <Mic className="h-4 w-4 text-[var(--primary)] shrink-0" />
+                          <p className="text-xs text-[var(--muted-foreground)]">
+                            ভয়েস বা এক লাইন: “রিসোর্ট রুম ৮০০০ ফান্ড”
+                          </p>
+                        </div>
+                        <Badge variant="outline">৫ ধরনের ভাগ</Badge>
+                      </div>
                     </div>
-                    <span className="font-bold text-[var(--positive)] tabular-nums-bn">
-                      {formatTaka(1250)}
-                    </span>
+                  </>
+                )}
+
+                {previewTab === "settle" && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between rounded-2xl border border-emerald-200/80 bg-[var(--positive-bg)]/60 px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 text-[var(--positive)] shrink-0" />
+                        <p className="text-sm font-semibold">সাকিব → রাহিম</p>
+                      </div>
+                      <span className="font-bold text-[var(--positive)] tabular-nums-bn">
+                        {formatTaka(1500)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <BarChart3 className="h-4 w-4 text-[var(--primary)] shrink-0" />
+                        <p className="text-sm font-semibold">খাত ও স্থান অনুযায়ী চার্ট + CSV</p>
+                      </div>
+                      <Badge variant="positive">০ গরমিল ✓</Badge>
+                    </div>
                   </div>
-                </div>
+                )}
+
+                {previewTab === "checklist" && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between rounded-2xl bg-[var(--secondary)]/65 px-4 py-3 text-sm">
+                      <span className="font-medium line-through text-[var(--muted-foreground)]">
+                        ✓ বাসের রিটার্ন টিকিট নিশ্চিত করা
+                      </span>
+                      <Badge variant="outline">বুকিং</Badge>
+                    </div>
+                    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 px-4 py-3 text-sm">
+                      <span className="font-medium">□ পাওয়ার ব্যাংক, সানস্ক্রিন ও এনআইডি</span>
+                      <Badge variant="outline">প্যাকিং</Badge>
+                    </div>
+                  </div>
+                )}
+
+                {previewTab === "share" && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 px-4 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <QrCode className="h-5 w-5 text-[var(--primary)] shrink-0" />
+                        <div>
+                          <p className="text-sm font-semibold">QR কোড ও রিড-অনলি লিংক</p>
+                          <p className="text-xs text-[var(--muted-foreground)]">
+                            বন্ধুরা লগইন ছাড়াই দেখে নিজের অ্যাপে সেভ করতে পারবে
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between rounded-2xl bg-[var(--secondary)]/65 px-4 py-3 text-xs font-semibold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Coins className="h-4 w-4 text-[var(--primary)]" />
+                        PNG রিপোর্ট, WhatsApp তাগাদা ও ৪-সংখ্যার পিন লক
+                      </span>
+                      <FileSpreadsheet className="h-4 w-4 text-[var(--primary)]" />
+                    </div>
+                  </div>
+                )}
               </Card>
             </div>
           </div>
@@ -253,8 +352,8 @@ export function LandingPage() {
             <span className="text-xs font-bold text-[var(--primary)]">ফিচারসমূহ</span>
             <h2 className="text-2xl font-bold sm:text-3xl">অ্যাপে কী কী সুবিধা পাবেন</h2>
             <p className="text-sm text-[var(--muted-foreground)] sm:text-base max-w-2xl">
-              ট্রিপ চলাকালীন মোবাইল থেকে ঝটপট খরচ লেখা থেকে শুরু করে ভ্রমণ শেষে সবার পাওনা-দেনা
-              মীমাংসা পর্যন্ত সবকিছু এক অ্যাপে।
+              ট্রিপ চলাকালীন মোবাইল থেকে ভয়েস বা ছবি যুক্ত করে খরচ লেখা থেকে শুরু করে ভ্রমণ
+              শেষে সবার পাওনা-দেনা মীমাংসা পর্যন্ত সবকিছু এক অ্যাপে।
             </p>
           </div>
 
@@ -287,7 +386,7 @@ export function LandingPage() {
               <div className="lg:col-span-7 space-y-5">
                 <div>
                   <span className="text-xs font-bold text-[var(--primary)]">
-                    অ্যান্ড্রয়েড গাইড
+                    অ্যান্ড্রয়েড ও অফলাইন গাইড
                   </span>
                   <h2 className="mt-1 text-2xl font-bold">APK ইনস্টল করার ৩টি সহজ ধাপ</h2>
                 </div>
@@ -316,9 +415,9 @@ export function LandingPage() {
                   <h3 className="font-bold text-base">সম্পূর্ণ নিজস্ব ডিভাইস ডেটা ও ওপেন সোর্স</h3>
                 </div>
                 <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-                  কোনো ক্লাউড সার্ভার বা তৃতীয় পক্ষের ডেটাবেস ব্যবহার করা হয়নি। যে ডিভাইসে অ্যাপ
-                  ইনস্টল করবেন, কেবল সেই ডিভাইসেই ডেটা জমা থাকবে। চাইলে যেকোনো সময় JSON ব্যাকআপ
-                  নিতে বা GitHub থেকে সোর্স কোড যাচাই করতে পারবেন।
+                  কোনো ক্লাউড সার্ভার বা তৃতীয় পক্ষের ডেটাবেস নেই। সব ডেটা ও রসিদের ছবি আপনার
+                  ডিভাইসে (IndexedDB + LocalStorage) জমা থাকে। iPhone ব্যবহারকারীরা Safari থেকে
+                  PWA হিসেবে হোম স্ক্রিনে যোগ করে অফলাইনে চালাতে পারবেন।
                 </p>
                 <div className="flex flex-wrap gap-2.5">
                   <Button asChild size="sm">
@@ -341,7 +440,7 @@ export function LandingPage() {
       </main>
 
       <footer className="border-t border-[var(--border)]/70 py-6 text-center text-xs text-[var(--muted-foreground)]">
-        ভ্রমণ খাতা · MIT ওপেন সোর্স অ্যাপ ·{" "}
+        ভ্রমণ খাতা · MIT ওপেন সোর্স অ্যাপ · সংস্করণ v{toBanglaVersion(APP_VERSION)} ·{" "}
         <a
           href={GITHUB_REPO_URL}
           target="_blank"

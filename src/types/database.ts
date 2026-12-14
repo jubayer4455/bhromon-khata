@@ -6,7 +6,9 @@ export type ExpenseCategory =
   | "shopping"
   | "other";
 
-export type SplitType = "equal" | "selected" | "custom";
+export type SplitType = "equal" | "selected" | "custom" | "percentage" | "ratio";
+
+export type ChecklistCategory = "prep" | "packing" | "booking" | "other";
 
 export interface Trip {
   id: string;
@@ -43,6 +45,10 @@ export interface TripExpense {
   split_type: SplitType;
   spent_on: string;
   note: string | null;
+  receipt_id?: string | null;
+  foreign_amount?: number | null;
+  foreign_currency?: string | null;
+  exchange_rate?: number | null;
   created_at: string;
 }
 
@@ -77,6 +83,16 @@ export interface TripSettlement {
   created_at: string;
 }
 
+export interface TripChecklistItem {
+  id: string;
+  user_id: string;
+  trip_id: string;
+  title: string;
+  category: ChecklistCategory;
+  completed: boolean;
+  created_at: string;
+}
+
 export interface TripBundle {
   trip: Trip;
   friends: TripFriend[];
@@ -84,6 +100,7 @@ export interface TripBundle {
   shares: TripExpenseShare[];
   contributions: TripContribution[];
   settlements: TripSettlement[];
+  checklist: TripChecklistItem[];
 }
 
 export interface PublicTripSummary {

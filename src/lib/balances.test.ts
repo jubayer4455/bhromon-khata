@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { calculateEqualShares, computeTripLedger, FUND_DISPLAY_NAME } from "./balances";
+import {
+  calculateEqualShares,
+  calculateWeightedShares,
+  computeTripLedger,
+  FUND_DISPLAY_NAME,
+} from "./balances";
 import { formatBanglaDate, formatTaka, parsePositiveAmount } from "./format";
 
 describe("format helpers", () => {
@@ -37,6 +42,32 @@ describe("calculateEqualShares", () => {
   it("keeps decimal amounts exact to paisa", () => {
     const shares = calculateEqualShares(100, ["a", "b", "c"]);
     expect(shares.reduce((s, x) => s + x.share_amount, 0)).toBe(100);
+  });
+});
+
+describe("calculateWeightedShares (percentage & ratio)", () => {
+  it("splits percentages and assigns remainder to largest percentage", () => {
+    const shares = calculateWeightedShares(1001, [
+      { friend_id: "a", weight: 50 },
+      { friend_id: "b", weight: 30 },
+      { friend_id: "c", weight: 20 },
+    ]);
+    expect(shares.reduce((s, x) => s + x.share_amount, 0)).toBe(1001);
+    expect(shares[0].share_amount).toBeGreaterThanOrEqual(500);
+  });
+
+  it("splits ratios (2x / 1x / 1x) while filtering out zero-weight friends", () => {
+    const shares = calculateWeightedShares(2000, [
+      { friend_id: "a", weight: 2 },
+      { friend_id: "b", weight: 1 },
+      { friend_id: "c", weight: 1 },
+      { friend_id: "d", weight: 0 },
+    ]);
+    expect(shares).toEqual([
+      { friend_id: "a", share_amount: 1000 },
+      { friend_id: "b", share_amount: 500 },
+      { friend_id: "c", share_amount: 500 },
+    ]);
   });
 });
 

@@ -1,5 +1,6 @@
 import { getCategoryMeta } from "@/lib/categories";
 import { computeTripLedger, FUND_DISPLAY_NAME } from "@/lib/balances";
+import { saveOrShareTextFile } from "@/lib/export-file";
 import type { TripBundle } from "@/types/database";
 
 function csvCell(value: string | number | null | undefined): string {
@@ -30,6 +31,8 @@ export function buildTripCsv(bundle: TripBundle): string {
   const splitLabel = (type: string): string => {
     if (type === "equal") return "সবাই সমান";
     if (type === "selected") return "নির্বাচিতরা";
+    if (type === "percentage") return "শতাংশ (%)";
+    if (type === "ratio") return "অংশ (অনুপাত)";
     return "নিজের মতো";
   };
 
@@ -107,16 +110,13 @@ export function buildTripCsv(bundle: TripBundle): string {
   return "\uFEFF" + lines.join("\r\n");
 }
 
-export function downloadTripCsv(bundle: TripBundle): void {
+export async function downloadTripCsv(bundle: TripBundle): Promise<"native-share" | "web-download"> {
   const csv = buildTripCsv(bundle);
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
   const safeName = bundle.trip.title.trim().replace(/[\\/:*?"<>|]+/g, "-") || "vromon-khata";
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${safeName}-hisab.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  return saveOrShareTextFile({
+    filename: `${safeName}-hisab.csv`,
+    content: csv,
+    mimeType: "text/csv;charset=utf-8;",
+    shareTitle: `${bundle.trip.title} — CSV হিসাব`,
+  });
 }

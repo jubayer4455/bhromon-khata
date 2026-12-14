@@ -82,6 +82,45 @@ export function calculateEqualShares(
   }));
 }
 
+/**
+ * Splits an expense proportionally according to positive weights (used for both percentage %
+ * and ratio/weight multipliers like 2x / 1x). Any rounding remainder is placed on the
+ * largest-weight share so totals always match the expense amount exactly.
+ */
+export function calculateWeightedShares(
+  totalAmount: number,
+  weights: Array<{ friend_id: string; weight: number }>
+): Array<{ friend_id: string; share_amount: number }> {
+  const valid = weights.filter((w) => Number.isFinite(w.weight) && w.weight > 0);
+  if (valid.length === 0 || !Number.isFinite(totalAmount) || totalAmount <= 0) return [];
+
+  const totalWeight = valid.reduce((sum, w) => sum + w.weight, 0);
+  if (totalWeight <= 0) return [];
+
+  const roundedTotal = Math.round(totalAmount * 100) / 100;
+  const isWholeTaka = Math.abs(roundedTotal - Math.round(roundedTotal)) < 0.001;
+  const scale = isWholeTaka ? 1 : 100;
+  const targetUnits = Math.round(roundedTotal * scale);
+
+  const floors = valid.map((item) => Math.floor((targetUnits * item.weight) / totalWeight));
+  let remainder = targetUnits - floors.reduce((sum, v) => sum + v, 0);
+
+  if (remainder !== 0) {
+    let bestIdx = 0;
+    for (let i = 1; i < valid.length; i++) {
+      if (valid[i].weight > valid[bestIdx].weight) {
+        bestIdx = i;
+      }
+    }
+    floors[bestIdx] += remainder;
+  }
+
+  return valid.map((item, idx) => ({
+    friend_id: item.friend_id,
+    share_amount: floors[idx] / scale,
+  }));
+}
+
 export function computeTripLedger(params: {
   friends: Array<Pick<TripFriend, "id" | "name">>;
   expenses: Array<Pick<TripExpense, "id" | "amount" | "paid_by">>;

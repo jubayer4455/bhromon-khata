@@ -1,10 +1,12 @@
 import { BrowserRouter, HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { PinLockGate } from "@/components/PinLockGate";
 import { ToastProvider } from "@/contexts/ToastContext";
 import { isNativeAndroidApp } from "@/lib/app-info";
 import { queryClient } from "@/lib/query-client";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { LandingPage } from "@/pages/LandingPage";
+import { ShareViewPage } from "@/pages/ShareViewPage";
 
 export function App() {
   const isAndroid = isNativeAndroidApp();
@@ -15,8 +17,27 @@ export function App() {
       <ToastProvider>
         <Router>
           <Routes>
-            <Route path="/" element={isAndroid ? <DashboardPage /> : <LandingPage />} />
-            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route
+              path="/"
+              element={
+                isAndroid ? (
+                  <PinLockGate>
+                    <DashboardPage />
+                  </PinLockGate>
+                ) : (
+                  <LandingPage />
+                )
+              }
+            />
+            <Route
+              path="/dashboard"
+              element={
+                <PinLockGate>
+                  <DashboardPage />
+                </PinLockGate>
+              }
+            />
+            <Route path="/share" element={<ShareViewPage />} />
             <Route path="*" element={<Navigate to={isAndroid ? "/dashboard" : "/"} replace />} />
           </Routes>
         </Router>

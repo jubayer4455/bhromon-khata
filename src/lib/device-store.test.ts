@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { calculateEqualShares, computeTripLedger } from "./balances";
 import { buildTripCsv } from "./csv";
 import { deviceStore } from "./device-store";
+import { disablePinLock, enablePinLock, isPinLockEnabled, verifyPin } from "./pin-lock";
+import { decodeShareSnapshot, encodeShareSnapshot } from "./share-snapshot";
 
 describe("device-local ledger, backup/restore, and CRUD flows", () => {
   beforeEach(() => {
@@ -145,5 +147,43 @@ describe("device-local ledger, backup/restore, and CRUD flows", () => {
     const csv = buildTripCsv(settledBundle);
     expect(csv.startsWith("\uFEFF")).toBe(true);
     expect(csv).toContain("সাজেক ট্যুর");
+  });
+
+  it("supports trip checklists, serverless share snapshot encoding/import, and PIN lock", async () => {
+    const trip = deviceStore.createTripWithFriends({
+      title: "সিলেট ভ্রমণ",
+      destination: "জাফলং",
+      start_date: "2026-12-25",
+      end_date: "2026-12-27",
+      budget: 12000,
+      friendNames: ["রাহিম", "করিম"],
+    });
+
+    const addedCount = deviceStore.applyChecklistPreset(trip.id, "general");
+    expect(addedCount).toBeGreaterThan(0);
+
+    const customItem = deviceStore.addChecklistItem(trip.id, "ক্যামেরা ব্যাটারি", "packing");
+    expect(customItem.completed).toBe(false);
+    deviceStore.toggleChecklistItem(customItem.id);
+    const afterToggle = deviceStore.getTripBundle(trip.id)!;
+    expect(afterToggle.checklist.find((i) => i.id === customItem.id)?.completed).toBe(true);
+    deviceStore.deleteChecklistItem(customItem.id);
+
+    const token = encodeShareSnapshot(afterToggle);
+    const decoded = decodeShareSnapshot(token);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.trip.title).toBe("সিলেট ভ্রমণ");
+
+    const imported = deviceStore.importPublicSummaryAsNewTrip(decoded!);
+    expect(imported.id).not.toBe(trip.id);
+    expect(deviceStore.listTrips()).toHaveLength(2);
+
+    disablePinLock();
+    expect(isPinLockEnabled()).toBe(false);
+    await enablePinLock("2580");
+    expect(isPinLockEnabled()).toBe(true);
+    expect(await verifyPin("2580")).toBe(true);
+    expect(await verifyPin("0000")).toBe(false);
+    disablePinLock();
   });
 });

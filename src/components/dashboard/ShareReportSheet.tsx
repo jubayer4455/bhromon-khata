@@ -1,20 +1,28 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toPng } from "html-to-image";
+import QRCode from "qrcode";
 import {
   Check,
   Copy,
   Download,
+  FileJson,
+  Link2,
   Loader2,
   Printer,
+  QrCode,
   Share2,
   Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ResponsiveSheet } from "@/components/ui/responsive-sheet";
 import { useToast } from "@/contexts/ToastContext";
+import { isNativeAndroidApp, LIVE_WEB_URL } from "@/lib/app-info";
 import type { TripLedgerSummary } from "@/lib/balances";
 import { EXPENSE_CATEGORIES } from "@/lib/categories";
+import { deviceStore } from "@/lib/device-store";
+import { saveOrShareDataUrl, saveOrShareTextFile } from "@/lib/export-file";
 import { formatBanglaDateRange, formatTaka, toBanglaNumber } from "@/lib/format";
+import { encodeShareSnapshot } from "@/lib/share-snapshot";
 import type { TripBundle } from "@/types/database";
 
 interface ShareReportSheetProps {
@@ -34,7 +42,39 @@ export function ShareReportSheet({
   const cardRef = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qrTooBig, setQrTooBig] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const shareUrl = useMemo(() => {
+    const token = encodeShareSnapshot(bundle);
+    const origin =
+      !isNativeAndroidApp() && typeof window !== "undefined" && window.location.origin.startsWith("http")
+        ? window.location.origin
+        : LIVE_WEB_URL;
+    return `${origin}/share?d=${token}`;
+  }, [bundle]);
+
+  useEffect(() => {
+    if (!open) return;
+    setQrTooBig(false);
+    if (shareUrl.length > 2600) {
+      setQrDataUrl(null);
+      setQrTooBig(true);
+      return;
+    }
+    QRCode.toDataURL(shareUrl, {
+      width: 220,
+      margin: 2,
+      color: { dark: "#1E352B", light: "#FAF7F0" },
+    })
+      .then((url) => setQrDataUrl(url))
+      .catch(() => {
+        setQrDataUrl(null);
+        setQrTooBig(true);
+      });
+  }, [open, shareUrl]);
 
   const categoryTotals = EXPENSE_CATEGORIES.map((cat) => {
     const total = bundle.expenses
@@ -82,6 +122,27 @@ export function ShareReportSheet({
     setTimeout(() => setCopiedSummary(false), 2000);
   };
 
+  const handleCopyShareLink = async () => {
+    await navigator.clipboard.writeText(shareUrl);
+    setCopiedLink(true);
+    showToast("রিড-অনলি শেয়ার লিংক কপি হয়েছে ✓");
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleExportTripFile = async () => {
+    const json = deviceStore.exportSingleTripJson(bundle.trip.id);
+    const safeName = bundle.trip.title.trim().replace(/[\\/:*?"<>|]+/g, "-") || "vromon-khata";
+    const mode = await saveOrShareTextFile({
+      filename: `${safeName}.bhromon.json`,
+      content: json,
+      mimeType: "application/json;charset=utf-8;",
+      shareTitle: `${bundle.trip.title} — ভ্রমণ খাতা ফাইল`,
+    });
+    showToast(
+      mode === "native-share" ? "শেয়ার অপশন খোলা হয়েছে ✓" : "ভ্রমণ ফাইল ডাউনলোড হয়েছে ✓"
+    );
+  };
+
   const handleDownloadPng = async () => {
     if (!cardRef.current) return;
     setError(null);
@@ -92,12 +153,16 @@ export function ShareReportSheet({
         backgroundColor: "#faf7f0",
         cacheBust: true,
       });
-      const link = document.createElement("a");
       const safeName = bundle.trip.title.trim().replace(/[\\/:*?"<>|]+/g, "-") || "vromon-khata";
-      link.download = `${safeName}-report.png`;
-      link.href = dataUrl;
-      link.click();
-      showToast("রিপোর্টের ছবি ডাউনলোড হয়েছে ✓");
+      const mode = await saveOrShareDataUrl({
+        filename: `${safeName}-report.png`,
+        dataUrl,
+        shareTitle: `${bundle.trip.title} — ভ্রমণ খাতা রিপোর্ট`,
+        shareText: buildTextSummary(),
+      });
+      showToast(
+        mode === "native-share" ? "রিপোর্টের ছবি শেয়ার হচ্ছে ✓" : "রিপোর্টের ছবি ডাউনলোড হয়েছে ✓"
+      );
     } catch {
       setError("ছবি তৈরি করতে সমস্যা হয়েছে। প্রিন্ট / PDF বা টেক্সট কপি ব্যবহার করে দেখুন।");
     } finally {
@@ -142,8 +207,8 @@ export function ShareReportSheet({
     <ResponsiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="রিপোর্ট শেয়ার"
-      description="বন্ধুদের মেসেঞ্জার বা হোয়াটসঅ্যাপ গ্রুপে পাঠাতে রিপোর্ট ছবি নামান বা টেক্সট কপি করুন।"
+      title="রিপোর্ট শেয়ার ও QR সিঙ্ক"
+      description="ছবি, টেক্সট, QR কোড বা রিড-অনলি লিংকের মাধ্যমে বন্ধুদের সাথে হিসাব শেয়ার করুন।"
       maxWidthClass="sm:max-w-2xl"
     >
       <div className="space-y-5">
@@ -279,6 +344,41 @@ export function ShareReportSheet({
           </div>
         </div>
 
+        {/* Serverless Read-Only Link + QR Friend Sync */}
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/55 p-4 space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--foreground)]">
+                <QrCode className="h-4 w-4 text-[var(--primary)]" />
+                বন্ধু-টু-বন্ধু লিংক ও QR কোড (No Database)
+              </div>
+              <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                সার্ভার বা লগইন ছাড়াই বন্ধু এই লিংক বা QR স্ক্যান করে সম্পূর্ণ হিসাব দেখতে ও নিজের অ্যাপে ইমপোর্ট করতে পারবেন।
+              </p>
+              <div className="flex flex-wrap gap-2 pt-1.5">
+                <Button type="button" size="sm" variant="outline" onClick={handleCopyShareLink}>
+                  {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                  {copiedLink ? "লিংক কপি হয়েছে" : "রিড-অনলি লিংক কপি"}
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => void handleExportTripFile()}>
+                  <FileJson className="h-3.5 w-3.5" />
+                  ট্রিপ ফাইল (.json)
+                </Button>
+              </div>
+            </div>
+
+            {qrDataUrl ? (
+              <div className="shrink-0 self-center rounded-2xl border border-[var(--border)] bg-[#FAF7F0] p-2 shadow-xs">
+                <img src={qrDataUrl} alt="ভ্রমণ শেয়ার QR কোড" className="h-28 w-28" />
+              </div>
+            ) : qrTooBig ? (
+              <p className="text-[11px] text-[var(--muted-foreground)] max-w-[180px]">
+                হিসাব অনেক বড় হওয়ায় QR তৈরি হয়নি; লিংক বা ট্রিপ ফাইল শেয়ার করুন।
+              </p>
+            ) : null}
+          </div>
+        </div>
+
         <div className="flex flex-wrap justify-end gap-2.5">
           <Button type="button" variant="outline" onClick={handleCopySummary}>
             {copiedSummary ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -300,7 +400,7 @@ export function ShareReportSheet({
             ) : (
               <Download className="h-4 w-4" />
             )}
-            ছবি ডাউনলোড (PNG)
+            ছবি সেভ / শেয়ার
           </Button>
         </div>
       </div>

@@ -1,9 +1,12 @@
-import { deviceStore } from "@/lib/device-store";
+import { deviceStore, type ChecklistPresetKey } from "@/lib/device-store";
 import type {
+  ChecklistCategory,
   ExpenseCategory,
+  PublicTripSummary,
   SplitType,
   Trip,
   TripBundle,
+  TripChecklistItem,
   TripContribution,
   TripExpense,
   TripFriend,
@@ -68,6 +71,10 @@ export const dataService = {
     split_type: SplitType;
     spent_on: string;
     note: string | null;
+    receipt_id?: string | null;
+    foreign_amount?: number | null;
+    foreign_currency?: string | null;
+    exchange_rate?: number | null;
     shares: Array<{ friend_id: string; share_amount: number }>;
   }): Promise<TripExpense> {
     return deviceStore.saveExpenseWithShares(input);
@@ -104,6 +111,30 @@ export const dataService = {
 
   async deleteSettlement(settlementId: string): Promise<void> {
     deviceStore.deleteSettlement(settlementId);
+  },
+
+  async addChecklistItem(
+    tripId: string,
+    title: string,
+    category: ChecklistCategory = "prep"
+  ): Promise<TripChecklistItem> {
+    return deviceStore.addChecklistItem(tripId, title, category);
+  },
+
+  async toggleChecklistItem(itemId: string): Promise<TripChecklistItem> {
+    return deviceStore.toggleChecklistItem(itemId);
+  },
+
+  async deleteChecklistItem(itemId: string): Promise<void> {
+    deviceStore.deleteChecklistItem(itemId);
+  },
+
+  async applyChecklistPreset(tripId: string, presetKey: ChecklistPresetKey): Promise<number> {
+    return deviceStore.applyChecklistPreset(tripId, presetKey);
+  },
+
+  async importPublicSummary(summary: PublicTripSummary): Promise<Trip> {
+    return deviceStore.importPublicSummaryAsNewTrip(summary);
   },
 
   async loadSampleTrip(): Promise<Trip> {

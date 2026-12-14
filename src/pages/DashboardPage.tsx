@@ -20,6 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
+import { ThemeToggleButton } from "@/components/ThemeToggleButton";
 import { BackupSheet } from "@/components/dashboard/BackupSheet";
 import { ContributionFormSheet } from "@/components/dashboard/ContributionFormSheet";
 import { ExpenseFormSheet } from "@/components/dashboard/ExpenseFormSheet";
@@ -27,6 +28,7 @@ import { FriendFormSheet } from "@/components/dashboard/FriendFormSheet";
 import { FriendsSidebar } from "@/components/dashboard/FriendsSidebar";
 import { TripFormSheet } from "@/components/dashboard/TripFormSheet";
 import { BalancesTab } from "@/components/dashboard/tabs/BalancesTab";
+import { ChecklistTab } from "@/components/dashboard/tabs/ChecklistTab";
 import { ContributionsTab } from "@/components/dashboard/tabs/ContributionsTab";
 import { ExpensesTab } from "@/components/dashboard/tabs/ExpensesTab";
 import { FriendsTab } from "@/components/dashboard/tabs/FriendsTab";
@@ -41,8 +43,10 @@ import { APK_DOWNLOAD_FILENAME, APK_DOWNLOAD_URL, isNativeAndroidApp } from "@/l
 import { computeTripLedger } from "@/lib/balances";
 import { downloadTripCsv } from "@/lib/csv";
 import { dataService } from "@/lib/data-service";
+import type { ChecklistPresetKey } from "@/lib/device-store";
 import { formatBanglaDateRange, formatTaka, toBanglaNumber } from "@/lib/format";
 import type {
+  ChecklistCategory,
   ExpenseCategory,
   SplitType,
   Trip,
@@ -60,7 +64,7 @@ const ShareReportSheet = lazy(() =>
   }))
 );
 
-type DashboardTab = "expenses" | "contributions" | "friends" | "balances" | "report";
+type DashboardTab = "expenses" | "contributions" | "friends" | "balances" | "checklist" | "report";
 
 export function DashboardPage() {
   const { showToast } = useToast();
@@ -196,6 +200,10 @@ export function DashboardPage() {
       split_type: SplitType;
       spent_on: string;
       note: string | null;
+      receipt_id?: string | null;
+      foreign_amount?: number | null;
+      foreign_currency?: string | null;
+      exchange_rate?: number | null;
       shares: Array<{ friend_id: string; share_amount: number }>;
     }) => {
       if (!activeTripId) throw new Error("কোনো ভ্রমণ নির্বাচিত নেই।");
@@ -305,10 +313,57 @@ export function DashboardPage() {
     },
   });
 
-  const handleDownloadCsv = () => {
+  const addChecklistMutation = useMutation({
+    mutationFn: async (input: { title: string; category: ChecklistCategory }) => {
+      if (!activeTripId) throw new Error("কোনো ভ্রমণ নির্বাচিত নেই।");
+      return dataService.addChecklistItem(activeTripId, input.title, input.category);
+    },
+    onSuccess: async () => {
+      await invalidateTripData(activeTripId);
+    },
+  });
+
+  const toggleChecklistMutation = useMutation({
+    mutationFn: (itemId: string) => dataService.toggleChecklistItem(itemId),
+    onSuccess: async () => {
+      await invalidateTripData(activeTripId);
+    },
+  });
+
+  const deleteChecklistMutation = useMutation({
+    mutationFn: (itemId: string) => dataService.deleteChecklistItem(itemId),
+    onSuccess: async () => {
+      await invalidateTripData(activeTripId);
+    },
+  });
+
+  const applyChecklistPresetMutation = useMutation({
+    mutationFn: async (presetKey: ChecklistPresetKey) => {
+      if (!activeTripId) throw new Error("কোনো ভ্রমণ নির্বাচিত নেই।");
+      return dataService.applyChecklistPreset(activeTripId, presetKey);
+    },
+    onSuccess: async (count) => {
+      await invalidateTripData(activeTripId);
+      if (count > 0) {
+        showToast(`${toBanglaNumber(count)}টি চেকলিস্ট আইটেম যোগ হয়েছে ✓`);
+      } else {
+        showToast("এই তালিকার সব আইটেম আগে থেকেই যোগ করা আছে");
+      }
+    },
+  });
+
+  const handleDownloadCsv = async () => {
     if (!bundle) return;
-    downloadTripCsv(bundle);
-    showToast("CSV ফাইল ডাউনলোড হয়েছে ✓");
+    try {
+      const mode = await downloadTripCsv(bundle);
+      showToast(
+        mode === "native-share"
+          ? "CSV ফাইল শেয়ার অপশন খোলা হয়েছে ✓"
+          : "CSV ফাইল ডাউনলোড হয়েছে ✓"
+      );
+    } catch {
+      setActionError("CSV তৈরি করা যায়নি।");
+    }
   };
 
   const budgetValue = bundle?.trip.budget ? Number(bundle.trip.budget) : null;
@@ -350,6 +405,7 @@ export function DashboardPage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton />
             {!isAndroid && (
               <Button asChild type="button" variant="outline" size="sm" className="hidden sm:inline-flex">
                 <a href={APK_DOWNLOAD_URL} download={APK_DOWNLOAD_FILENAME}>
@@ -750,7 +806,7 @@ export function DashboardPage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={handleDownloadCsv}
+                        onClick={() => void handleDownloadCsv()}
                       >
                         <Download className="h-4 w-4" />
                         CSV ডাউনলোড
@@ -771,6 +827,7 @@ export function DashboardPage() {
                         <TabsTrigger value="contributions">জমা</TabsTrigger>
                         <TabsTrigger value="friends">বন্ধুরা</TabsTrigger>
                         <TabsTrigger value="balances">হিসাব</TabsTrigger>
+                        <TabsTrigger value="checklist">চেকলিস্ট</TabsTrigger>
                         <TabsTrigger value="report">রিপোর্ট</TabsTrigger>
                       </TabsList>
 
@@ -878,6 +935,24 @@ export function DashboardPage() {
                         />
                       </TabsContent>
 
+                      <TabsContent value="checklist">
+                        <ChecklistTab
+                          items={bundle.checklist}
+                          onAddItem={async (title, category) => {
+                            await addChecklistMutation.mutateAsync({ title, category });
+                          }}
+                          onToggleItem={async (itemId) => {
+                            await toggleChecklistMutation.mutateAsync(itemId);
+                          }}
+                          onDeleteItem={async (itemId) => {
+                            await deleteChecklistMutation.mutateAsync(itemId);
+                          }}
+                          onApplyPreset={async (presetKey) => {
+                            await applyChecklistPresetMutation.mutateAsync(presetKey);
+                          }}
+                        />
+                      </TabsContent>
+
                       <TabsContent value="report">
                         <Suspense
                           fallback={
@@ -893,7 +968,7 @@ export function DashboardPage() {
                             expenses={bundle.expenses}
                             ledger={ledger}
                             onShareReport={() => setShareSheetOpen(true)}
-                            onDownloadCsv={handleDownloadCsv}
+                            onDownloadCsv={() => void handleDownloadCsv()}
                           />
                         </Suspense>
                       </TabsContent>

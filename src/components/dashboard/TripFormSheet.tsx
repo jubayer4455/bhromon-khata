@@ -1,11 +1,18 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
-import { AlertCircle, Loader2, Plus, Users, X } from "lucide-react";
+import { AlertCircle, Compass, Loader2, Plus, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { ResponsiveSheet } from "@/components/ui/responsive-sheet";
 import { parsePositiveAmount } from "@/lib/format";
 import { validateTripInput } from "@/lib/validation";
 import type { Trip } from "@/types/database";
+
+const TRIP_TEMPLATES = [
+  { label: "কক্সবাজার", title: "কক্সবাজার ট্রিপ", destination: "কক্সবাজার ও ইনানী", budget: "25000" },
+  { label: "সাজেক ভ্যালি", title: "সাজেক ভ্রমণ", destination: "সাজেক, রাঙামাটি", budget: "18000" },
+  { label: "সিলেট ও জাফলং", title: "সিলেট ট্যুর", destination: "জাফলং ও রাতারগুল", budget: "16000" },
+  { label: "সেন্টমার্টিন", title: "সেন্টমার্টিন ভ্রমণ", destination: "সেন্টমার্টিন দ্বীপ", budget: "30000" },
+] as const;
 
 interface TripFormSheetProps {
   open: boolean;
@@ -186,6 +193,31 @@ export function TripFormSheet({
           >
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {!editingTrip && (
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--muted-foreground)]">
+              <Compass className="h-3.5 w-3.5 text-[var(--primary)]" />
+              দ্রুত টেমপ্লেট (ঐচ্ছিক)
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {TRIP_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.label}
+                  type="button"
+                  onClick={() => {
+                    setTitle(tpl.title);
+                    setDestination(tpl.destination);
+                    setBudgetInput(tpl.budget);
+                  }}
+                  className="rounded-full border border-[var(--border)] bg-[var(--secondary)]/65 px-3 py-1 text-xs font-medium hover:bg-[var(--secondary)] cursor-pointer"
+                >
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

@@ -1,10 +1,21 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Pencil, Plus, Receipt, Search, Trash2, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Image as ImageIcon,
+  Pencil,
+  Plus,
+  Receipt,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
+import { ResponsiveSheet } from "@/components/ui/responsive-sheet";
 import {
   Select,
   SelectContent,
@@ -14,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { EXPENSE_CATEGORIES, getCategoryMeta } from "@/lib/categories";
 import { formatBanglaDate, formatTaka, toBanglaNumber } from "@/lib/format";
+import { getReceiptImage } from "@/lib/indexed-db";
 import type { ExpenseCategory, TripExpense, TripExpenseShare, TripFriend } from "@/types/database";
 
 interface ExpensesTabProps {
@@ -39,6 +51,16 @@ export function ExpensesTab({
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null);
   const [deletingExpense, setDeletingExpense] = useState<TripExpense | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<{ title: string; src: string | null } | null>(
+    null
+  );
+
+  const openReceiptPreview = async (exp: TripExpense) => {
+    if (!exp.receipt_id) return;
+    setViewingReceipt({ title: exp.title, src: null });
+    const img = await getReceiptImage(exp.receipt_id);
+    setViewingReceipt({ title: exp.title, src: img });
+  };
 
   const friendMap = useMemo(() => new Map(friends.map((f) => [f.id, f.name])), [friends]);
 
@@ -240,7 +262,11 @@ export function ExpensesTab({
                   const splitLabel =
                     exp.split_type === "custom"
                       ? `নিজের মতো (${toBanglaNumber(expShares.length)} জন)`
-                      : `${toBanglaNumber(expShares.length)} জনে ভাগ`;
+                      : exp.split_type === "percentage"
+                        ? `শতাংশে ভাগ (${toBanglaNumber(expShares.length)} জন)`
+                        : exp.split_type === "ratio"
+                          ? `অনুপাতে ভাগ (${toBanglaNumber(expShares.length)} জন)`
+                          : `${toBanglaNumber(expShares.length)} জনে ভাগ`;
                   const isExpanded = expandedExpenseId === exp.id;
 
                   return (
@@ -286,6 +312,23 @@ export function ExpensesTab({
                                 “{exp.note}”
                               </p>
                             )}
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {exp.foreign_amount && exp.foreign_currency && (
+                                <Badge variant="outline" className="text-[11px] px-2 py-0.5 tabular-nums-bn">
+                                  {toBanglaNumber(exp.foreign_amount)} {exp.foreign_currency}
+                                </Badge>
+                              )}
+                              {exp.receipt_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => void openReceiptPreview(exp)}
+                                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--secondary)]/75 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--primary)] hover:bg-[var(--secondary)] cursor-pointer"
+                                >
+                                  <ImageIcon className="h-3 w-3" />
+                                  রসিদ দেখুন
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
 
@@ -351,6 +394,27 @@ export function ExpensesTab({
         loading={deleting}
         onConfirm={handleConfirmDelete}
       />
+
+      <ResponsiveSheet
+        open={Boolean(viewingReceipt)}
+        onOpenChange={(open) => !open && setViewingReceipt(null)}
+        title={viewingReceipt ? `রসিদ — ${viewingReceipt.title}` : "রসিদ"}
+        description="এই খরচের সাথে সংরক্ষিত বিলের ছবি।"
+      >
+        {viewingReceipt?.src ? (
+          <div className="space-y-3 text-center">
+            <img
+              src={viewingReceipt.src}
+              alt={viewingReceipt.title}
+              className="mx-auto max-h-[65vh] w-auto rounded-2xl border border-[var(--border)] object-contain"
+            />
+          </div>
+        ) : (
+          <p className="py-8 text-center text-sm text-[var(--muted-foreground)]">
+            রসিদের ছবিটি এই ডিভাইসে পাওয়া যায়নি।
+          </p>
+        )}
+      </ResponsiveSheet>
     </div>
   );
 }

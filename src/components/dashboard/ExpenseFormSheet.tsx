@@ -1,5 +1,19 @@
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
-import { AlertCircle, Loader2, Sparkles, Users, Wand2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
+import {
+  AlertCircle,
+  Camera,
+  Coins,
+  ImagePlus,
+  Loader2,
+  Mic,
+  MicOff,
+  Minus,
+  Plus,
+  Sparkles,
+  Trash2,
+  Users,
+  Wand2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input, Label, Textarea } from "@/components/ui/input";
@@ -11,7 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { calculateEqualShares } from "@/lib/balances";
+import { calculateEqualShares, calculateWeightedShares } from "@/lib/balances";
 import { EXPENSE_CATEGORIES } from "@/lib/categories";
 import {
   formatTaka,
@@ -20,6 +34,8 @@ import {
   todayIsoDate,
   toBanglaNumber,
 } from "@/lib/format";
+import { compressReceiptImage } from "@/lib/image-compress";
+import { getReceiptImage, saveReceiptImage } from "@/lib/indexed-db";
 import { parseQuickExpenseText } from "@/lib/quick-parse";
 import { validateExpenseInput } from "@/lib/validation";
 import type {
@@ -29,6 +45,17 @@ import type {
   TripExpenseShare,
   TripFriend,
 } from "@/types/database";
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  abort: () => void;
+}
 
 interface ExpenseFormSheetProps {
   open: boolean;
@@ -47,11 +74,33 @@ interface ExpenseFormSheetProps {
     split_type: SplitType;
     spent_on: string;
     note: string | null;
+    receipt_id?: string | null;
+    foreign_amount?: number | null;
+    foreign_currency?: string | null;
+    exchange_rate?: number | null;
     shares: Array<{ friend_id: string; share_amount: number }>;
   }) => Promise<void>;
 }
 
 const QUICK_ADD_AMOUNTS = [100, 500, 1000, 2000];
+
+const FOREIGN_CURRENCIES = [
+  { code: "INR", label: "INR (₹)", defaultRate: "1.42" },
+  { code: "USD", label: "USD ($)", defaultRate: "120" },
+  { code: "THB", label: "THB (฿)", defaultRate: "3.55" },
+  { code: "NPR", label: "NPR (₨)", defaultRate: "0.89" },
+  { code: "MYR", label: "MYR (RM)", defaultRate: "27" },
+  { code: "AED", label: "AED", defaultRate: "32.7" },
+  { code: "EUR", label: "EUR (€)", defaultRate: "128" },
+] as const;
+
+const SPLIT_OPTIONS: ReadonlyArray<{ id: SplitType; label: string }> = [
+  { id: "equal", label: "সমান" },
+  { id: "selected", label: "নির্বাচিত" },
+  { id: "custom", label: "কাস্টম (৳)" },
+  { id: "percentage", label: "শতাংশ (%)" },
+  { id: "ratio", label: "অংশ (১x)" },
+];
 
 export function ExpenseFormSheet({
   open,
@@ -62,7 +111,14 @@ export function ExpenseFormSheet({
   onOpenAddFriend,
   onSave,
 }: ExpenseFormSheetProps) {
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+
   const [quickInput, setQuickInput] = useState("");
+  const [listening, setListening] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+
   const [title, setTitle] = useState("");
   const [place, setPlace] = useState("");
   const [category, setCategory] = useState<ExpenseCategory>("food");
@@ -72,14 +128,38 @@ export function ExpenseFormSheet({
   const [splitType, setSplitType] = useState<SplitType>("equal");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [customAmounts, setCustomAmounts] = useState<Record<string, string>>({});
+  const [percentValues, setPercentValues] = useState<Record<string, string>>({});
+  const [ratioWeights, setRatioWeights] = useState<Record<string, number>>({});
   const [note, setNote] = useState("");
+
+  // Multi-currency helper state
+  const [useForeignCurrency, setUseForeignCurrency] = useState(false);
+  const [foreignCurrency, setForeignCurrency] = useState<string>("INR");
+  const [foreignAmountInput, setForeignAmountInput] = useState("");
+  const [exchangeRateInput, setExchangeRateInput] = useState("1.42");
+
+  // Receipt photo state
+  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [receiptId, setReceiptId] = useState<string | null>(null);
+  const [receiptDirty, setReceiptDirty] = useState(false);
+  const [compressingImage, setCompressingImage] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      recognitionRef.current?.abort();
+      recognitionRef.current = null;
+      setListening(false);
+      return;
+    }
+
     setError(null);
+    setVoiceNote(null);
     setQuickInput("");
+    setReceiptDirty(false);
+
     if (editingExpense) {
       setTitle(editingExpense.title);
       setPlace(editingExpense.place ?? "");
@@ -90,16 +170,44 @@ export function ExpenseFormSheet({
       setSplitType(editingExpense.split_type);
       setNote(editingExpense.note ?? "");
 
+      if (editingExpense.foreign_currency && editingExpense.foreign_amount) {
+        setUseForeignCurrency(true);
+        setForeignCurrency(editingExpense.foreign_currency);
+        setForeignAmountInput(String(editingExpense.foreign_amount));
+        setExchangeRateInput(String(editingExpense.exchange_rate ?? 1));
+      } else {
+        setUseForeignCurrency(false);
+        setForeignCurrency("INR");
+        setForeignAmountInput("");
+        setExchangeRateInput("1.42");
+      }
+
       const expShares = editingShares.filter((s) => s.expense_id === editingExpense.id);
       const checkedIds = expShares.map((s) => s.friend_id);
       setSelectedIds(checkedIds.length > 0 ? checkedIds : friends.map((f) => f.id));
 
       const map: Record<string, string> = {};
+      const pctMap: Record<string, string> = {};
+      const rMap: Record<string, number> = {};
+      const total = Number(editingExpense.amount) || 1;
       for (const f of friends) {
         const match = expShares.find((s) => s.friend_id === f.id);
+        const val = match ? Number(match.share_amount) : 0;
         map[f.id] = match ? String(match.share_amount) : "0";
+        pctMap[f.id] = String(Math.round((val / total) * 1000) / 10);
+        rMap[f.id] = match && val > 0 ? 1 : 0;
       }
       setCustomAmounts(map);
+      setPercentValues(pctMap);
+      setRatioWeights(rMap);
+
+      setReceiptId(editingExpense.receipt_id ?? null);
+      setReceiptPreview(null);
+      if (editingExpense.receipt_id) {
+        void getReceiptImage(editingExpense.receipt_id).then((img) => {
+          if (img) setReceiptPreview(img);
+        });
+      }
     } else {
       setTitle("");
       setPlace("");
@@ -109,14 +217,52 @@ export function ExpenseFormSheet({
       setSpentOn(todayIsoDate());
       setSplitType("equal");
       setSelectedIds(friends.map((f) => f.id));
+
       const map: Record<string, string> = {};
-      for (const f of friends) map[f.id] = "";
+      const pctMap: Record<string, string> = {};
+      const rMap: Record<string, number> = {};
+      const evenPct = friends.length > 0 ? Math.floor((100 / friends.length) * 10) / 10 : 0;
+      friends.forEach((f, idx) => {
+        map[f.id] = "";
+        if (friends.length === 0) {
+          pctMap[f.id] = "0";
+        } else if (idx === 0) {
+          const rem = Math.round((100 - evenPct * (friends.length - 1)) * 10) / 10;
+          pctMap[f.id] = String(rem);
+        } else {
+          pctMap[f.id] = String(evenPct);
+        }
+        rMap[f.id] = 1;
+      });
       setCustomAmounts(map);
+      setPercentValues(pctMap);
+      setRatioWeights(rMap);
       setNote("");
+
+      setUseForeignCurrency(false);
+      setForeignCurrency("INR");
+      setForeignAmountInput("");
+      setExchangeRateInput("1.42");
+
+      setReceiptId(null);
+      setReceiptPreview(null);
     }
   }, [open, editingExpense, editingShares, friends]);
 
   const parsedAmount = useMemo(() => parsePositiveAmount(amountInput) ?? 0, [amountInput]);
+
+  const percentSum = useMemo(() => {
+    return (
+      Math.round(
+        friends.reduce((sum, f) => sum + (parseNonNegativeAmount(percentValues[f.id] ?? "") ?? 0), 0) *
+          100
+      ) / 100
+    );
+  }, [friends, percentValues]);
+
+  const ratioTotal = useMemo(() => {
+    return friends.reduce((sum, f) => sum + (ratioWeights[f.id] ?? 0), 0);
+  }, [friends, ratioWeights]);
 
   const computedShares = useMemo(() => {
     if (friends.length === 0 || parsedAmount <= 0) return [];
@@ -129,6 +275,24 @@ export function ExpenseFormSheet({
     if (splitType === "selected") {
       return calculateEqualShares(parsedAmount, selectedIds);
     }
+    if (splitType === "percentage") {
+      return calculateWeightedShares(
+        parsedAmount,
+        friends.map((f) => ({
+          friend_id: f.id,
+          weight: parseNonNegativeAmount(percentValues[f.id] ?? "") ?? 0,
+        }))
+      );
+    }
+    if (splitType === "ratio") {
+      return calculateWeightedShares(
+        parsedAmount,
+        friends.map((f) => ({
+          friend_id: f.id,
+          weight: ratioWeights[f.id] ?? 0,
+        }))
+      );
+    }
     return friends
       .map((f) => {
         const val = parseNonNegativeAmount(customAmounts[f.id] ?? "");
@@ -138,7 +302,7 @@ export function ExpenseFormSheet({
         };
       })
       .filter((s) => s.share_amount > 0);
-  }, [friends, parsedAmount, splitType, selectedIds, customAmounts]);
+  }, [friends, parsedAmount, splitType, selectedIds, customAmounts, percentValues, ratioWeights]);
 
   const customSum = useMemo(() => {
     return friends.reduce((acc, f) => {
@@ -155,13 +319,17 @@ export function ExpenseFormSheet({
     );
   };
 
-  const handleApplyQuickParse = () => {
-    if (!quickInput.trim()) return;
-    const parsed = parseQuickExpenseText(quickInput, friends);
+  const applyQuickText = (raw: string) => {
+    const parsed = parseQuickExpenseText(raw, friends);
     if (parsed.title) setTitle(parsed.title);
     if (parsed.amount !== undefined) setAmountInput(String(parsed.amount));
     if (parsed.category) setCategory(parsed.category);
     if (parsed.paidBy) setPaidBy(parsed.paidBy);
+  };
+
+  const handleApplyQuickParse = () => {
+    if (!quickInput.trim()) return;
+    applyQuickText(quickInput);
     setQuickInput("");
   };
 
@@ -172,15 +340,95 @@ export function ExpenseFormSheet({
     }
   };
 
+  const handleToggleVoice = () => {
+    setVoiceNote(null);
+    if (listening) {
+      recognitionRef.current?.abort();
+      recognitionRef.current = null;
+      setListening(false);
+      return;
+    }
+
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionInstance;
+      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+    };
+    const SpeechRec = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setVoiceNote(
+        "এই ডিভাইস বা ব্রাউজারে সরাসরি বাংলা ভয়েস রেকগনিশন নেই; কীবোর্ডের মাইক বাটন দিয়ে লিখে ফেলুন।"
+      );
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      rec.lang = "bn-BD";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript ?? "";
+        if (transcript.trim()) {
+          setQuickInput(transcript);
+          applyQuickText(transcript);
+        }
+      };
+      rec.onerror = () => {
+        setVoiceNote("ভয়েস শোনা যায়নি। আবার চেষ্টা করুন বা টাইপ করে লিখুন।");
+        setListening(false);
+      };
+      rec.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      recognitionRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      setVoiceNote("ভয়েস চালু করা যায়নি।");
+    }
+  };
+
+  const updateForeignConversion = (amtRaw: string, rateRaw: string) => {
+    const fAmt = parsePositiveAmount(amtRaw);
+    const rate = parsePositiveAmount(rateRaw);
+    if (fAmt !== null && rate !== null) {
+      const bdt = Math.round(fAmt * rate);
+      setAmountInput(String(Math.max(1, bdt)));
+    }
+  };
+
+  const handleCurrencyChange = (nextCode: string) => {
+    setForeignCurrency(nextCode);
+    const preset = FOREIGN_CURRENCIES.find((c) => c.code === nextCode);
+    const nextRate = preset ? preset.defaultRate : exchangeRateInput;
+    setExchangeRateInput(nextRate);
+    updateForeignConversion(foreignAmountInput, nextRate);
+  };
+
   const handleAddQuickAmount = (delta: number) => {
     const current = parsePositiveAmount(amountInput) ?? 0;
     setAmountInput(String(Math.round((current + delta) * 100) / 100));
   };
 
+  const handleEvenPercentages = () => {
+    if (friends.length === 0) return;
+    const base = Math.floor((100 / friends.length) * 10) / 10;
+    const nextMap: Record<string, string> = {};
+    friends.forEach((f, idx) => {
+      if (idx === 0) {
+        const rem = Math.round((100 - base * (friends.length - 1)) * 10) / 10;
+        nextMap[f.id] = String(rem);
+      } else {
+        nextMap[f.id] = String(base);
+      }
+    });
+    setPercentValues(nextMap);
+  };
+
   const handleDistributeRemaining = () => {
     if (parsedAmount <= 0 || friends.length === 0) return;
-
-    // Distribute remaining positive amount among friends without an amount yet (or all friends if everyone has one)
     const emptyFriendIds = friends
       .filter((f) => {
         const raw = (customAmounts[f.id] ?? "").trim();
@@ -188,28 +436,48 @@ export function ExpenseFormSheet({
       })
       .map((f) => f.id);
 
-    const targets = emptyFriendIds.length > 0 && customRemaining > 0
-      ? emptyFriendIds
-      : friends.map((f) => f.id);
-
-    const amountToSplit = emptyFriendIds.length > 0 && customRemaining > 0
-      ? customRemaining
-      : parsedAmount;
-
+    const targets =
+      emptyFriendIds.length > 0 && customRemaining > 0
+        ? emptyFriendIds
+        : friends.map((f) => f.id);
+    const amountToSplit =
+      emptyFriendIds.length > 0 && customRemaining > 0 ? customRemaining : parsedAmount;
     if (amountToSplit <= 0) return;
+
     const parts = calculateEqualShares(amountToSplit, targets);
     const nextMap = { ...customAmounts };
-
-    if (targets.length === friends.length && emptyFriendIds.length === 0) {
-      for (const p of parts) {
-        nextMap[p.friend_id] = String(p.share_amount);
-      }
-    } else {
-      for (const p of parts) {
-        nextMap[p.friend_id] = String(p.share_amount);
-      }
+    for (const p of parts) {
+      nextMap[p.friend_id] = String(p.share_amount);
     }
     setCustomAmounts(nextMap);
+  };
+
+  const handleReceiptSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError(null);
+    setCompressingImage(true);
+    try {
+      const compressed = await compressReceiptImage(file);
+      const nextId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? `rcpt_${crypto.randomUUID()}`
+          : `rcpt_${Date.now()}`;
+      setReceiptId(nextId);
+      setReceiptPreview(compressed);
+      setReceiptDirty(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "রসিদের ছবি যোগ করা যায়নি।");
+    } finally {
+      setCompressingImage(false);
+    }
+  };
+
+  const handleRemoveReceipt = () => {
+    setReceiptId(null);
+    setReceiptPreview(null);
+    setReceiptDirty(true);
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -231,6 +499,18 @@ export function ExpenseFormSheet({
       }
     }
 
+    if (splitType === "percentage") {
+      if (Math.abs(percentSum - 100) > 0.1) {
+        setError(`শতাংশের যোগফল ১০০% হতে হবে (এখন আছে ${toBanglaNumber(percentSum)}%)।`);
+        return;
+      }
+    }
+
+    if (splitType === "ratio" && ratioTotal <= 0) {
+      setError("অন্তত একজন বন্ধুর অংশ (১x বা বেশি) থাকতে হবে।");
+      return;
+    }
+
     const validationError = validateExpenseInput({
       title,
       place,
@@ -249,9 +529,15 @@ export function ExpenseFormSheet({
     }
 
     const amount = parsePositiveAmount(amountInput)!;
+    const fAmt = useForeignCurrency ? parsePositiveAmount(foreignAmountInput) : null;
+    const fRate = useForeignCurrency ? parsePositiveAmount(exchangeRateInput) : null;
 
     setSubmitting(true);
     try {
+      if (receiptDirty && receiptId && receiptPreview) {
+        await saveReceiptImage(receiptId, receiptPreview);
+      }
+
       await onSave({
         expenseId: editingExpense?.id,
         title: title.trim(),
@@ -262,6 +548,10 @@ export function ExpenseFormSheet({
         split_type: splitType,
         spent_on: spentOn,
         note: note.trim() || null,
+        receipt_id: receiptId,
+        foreign_amount: fAmt,
+        foreign_currency: fAmt ? foreignCurrency : null,
+        exchange_rate: fAmt && fRate ? fRate : null,
         shares: computedShares,
       });
       onOpenChange(false);
@@ -313,11 +603,18 @@ export function ExpenseFormSheet({
 
           {!editingExpense && (
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--accent)]/45 p-3 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
-                <Sparkles className="h-3.5 w-3.5 text-[var(--primary)]" />
-                <span>এক লাইনে দ্রুত লিখুন (ঐচ্ছিক)</span>
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--foreground)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--primary)]" />
+                  <span>এক লাইনে দ্রুত লিখুন বা মুখে বলুন</span>
+                </span>
+                {listening && (
+                  <span className="text-[11px] font-bold text-[var(--negative)] animate-pulse">
+                    শুনছি… বলুন
+                  </span>
+                )}
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-1.5">
                 <Input
                   placeholder="যেমন: দুপুরের খাবার ২৪০০ রাহিম"
                   value={quickInput}
@@ -325,6 +622,17 @@ export function ExpenseFormSheet({
                   onKeyDown={handleQuickInputKeyDown}
                   className="h-9 text-xs bg-[var(--card)]"
                 />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={listening ? "destructive" : "outline"}
+                  className="h-9 px-2.5 shrink-0"
+                  title="বাংলায় ভয়েস ইনপুট"
+                  aria-label="ভয়েস ইনপুট"
+                  onClick={handleToggleVoice}
+                >
+                  {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                </Button>
                 <Button
                   type="button"
                   size="sm"
@@ -336,6 +644,9 @@ export function ExpenseFormSheet({
                   বসান
                 </Button>
               </div>
+              {voiceNote && (
+                <p className="text-[11px] text-[var(--muted-foreground)]">{voiceNote}</p>
+              )}
             </div>
           )}
 
@@ -364,7 +675,17 @@ export function ExpenseFormSheet({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="expense-amount">টাকার পরিমাণ (৳) *</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="expense-amount">টাকার পরিমাণ (৳) *</Label>
+                <button
+                  type="button"
+                  onClick={() => setUseForeignCurrency((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--primary)] hover:underline cursor-pointer"
+                >
+                  <Coins className="h-3 w-3" />
+                  {useForeignCurrency ? "সরাসরি ৳" : "বিদেশি মুদ্রা"}
+                </button>
+              </div>
               <Input
                 id="expense-amount"
                 inputMode="decimal"
@@ -396,6 +717,55 @@ export function ExpenseFormSheet({
               </div>
             </div>
           </div>
+
+          {useForeignCurrency && (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/45 p-3 space-y-2">
+              <p className="text-xs font-semibold text-[var(--foreground)]">
+                বিদেশি মুদ্রা থেকে টাকায় (৳) হিসাব করুন
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <Select value={foreignCurrency} onValueChange={handleCurrencyChange}>
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FOREIGN_CURRENCIES.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>
+                        {c.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input
+                  inputMode="decimal"
+                  placeholder="অংক (যেমন: 2000)"
+                  className="h-9 text-xs"
+                  value={foreignAmountInput}
+                  onChange={(e) => {
+                    setForeignAmountInput(e.target.value);
+                    updateForeignConversion(e.target.value, exchangeRateInput);
+                  }}
+                />
+                <Input
+                  inputMode="decimal"
+                  placeholder="রেট (৳)"
+                  aria-label="বিনিময় হার"
+                  className="h-9 text-xs"
+                  value={exchangeRateInput}
+                  onChange={(e) => {
+                    setExchangeRateInput(e.target.value);
+                    updateForeignConversion(foreignAmountInput, e.target.value);
+                  }}
+                />
+              </div>
+              {parsedAmount > 0 && foreignAmountInput && (
+                <p className="text-[11px] font-medium text-[var(--primary)] tabular-nums-bn">
+                  {foreignAmountInput} {foreignCurrency} × ৳{exchangeRateInput} ≈{" "}
+                  {formatTaka(parsedAmount)}
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label>খরচের ধরন</Label>
@@ -453,20 +823,14 @@ export function ExpenseFormSheet({
           </div>
 
           <div className="space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--background)]/70 p-3.5">
-            <Label>কাদের মধ্যে ভাগ হবে</Label>
-            <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[var(--secondary)] p-1">
-              {(
-                [
-                  { id: "equal", label: "সবাই সমান" },
-                  { id: "selected", label: "নির্বাচিতরা" },
-                  { id: "custom", label: "নিজের মতো" },
-                ] as const
-              ).map((opt) => (
+            <Label>কাদের মধ্যে ভাগ হবে (৫টি পদ্ধতি)</Label>
+            <div className="flex flex-wrap gap-1.5 rounded-2xl bg-[var(--secondary)] p-1">
+              {SPLIT_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setSplitType(opt.id)}
-                  className={`rounded-xl py-2 text-xs font-semibold transition-all cursor-pointer ${
+                  className={`flex-1 min-w-[78px] rounded-xl px-2 py-2 text-xs font-semibold transition-all cursor-pointer ${
                     splitType === opt.id
                       ? "bg-[var(--card)] text-[var(--foreground)] shadow-sm"
                       : "text-[var(--muted-foreground)]"
@@ -590,6 +954,198 @@ export function ExpenseFormSheet({
                 </div>
               </div>
             )}
+
+            {splitType === "percentage" && (
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[var(--muted-foreground)]">শতাংশ (%) লিখুন</span>
+                  <button
+                    type="button"
+                    onClick={handleEvenPercentages}
+                    className="rounded-xl bg-[var(--secondary)] px-3 py-1 font-semibold hover:bg-[var(--accent)] cursor-pointer"
+                  >
+                    সমান % করুন
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {friends.map((f) => {
+                    const share = computedShares.find((s) => s.friend_id === f.id)?.share_amount ?? 0;
+                    return (
+                      <div key={f.id} className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-sm font-medium truncate block">{f.name}</span>
+                          {parsedAmount > 0 && (
+                            <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums-bn">
+                              {formatTaka(share, { whole: false })}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Input
+                            inputMode="decimal"
+                            placeholder="০"
+                            aria-label={`${f.name}-এর শতাংশ`}
+                            className="h-9 w-24 text-right tabular-nums-bn"
+                            value={percentValues[f.id] ?? ""}
+                            onChange={(e) =>
+                              setPercentValues((prev) => ({
+                                ...prev,
+                                [f.id]: e.target.value,
+                              }))
+                            }
+                          />
+                          <span className="text-xs font-bold text-[var(--muted-foreground)]">%</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div
+                  className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold tabular-nums-bn ${
+                    Math.abs(percentSum - 100) <= 0.1
+                      ? "bg-[var(--positive-bg)] text-[var(--positive)]"
+                      : "bg-[var(--negative-bg)] text-[var(--negative)]"
+                  }`}
+                >
+                  <span>মোট শতাংশ</span>
+                  <span>
+                    {toBanglaNumber(percentSum)}%{" "}
+                    {Math.abs(percentSum - 100) <= 0.1 ? "✓" : "(১০০% প্রয়োজন)"}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {splitType === "ratio" && (
+              <div className="space-y-2.5 pt-1">
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  দম্পতি, পরিবার বা অতিরিক্ত ভাগের জন্য অংশ (১x, ২x, ৩x) বাড়ান বা ০x করুন।
+                </p>
+                <div className="space-y-2">
+                  {friends.map((f) => {
+                    const weight = ratioWeights[f.id] ?? 1;
+                    const share = computedShares.find((s) => s.friend_id === f.id)?.share_amount ?? 0;
+                    return (
+                      <div
+                        key={f.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium truncate">{f.name}</p>
+                          {parsedAmount > 0 && (
+                            <p className="text-[11px] text-[var(--muted-foreground)] tabular-nums-bn">
+                              {formatTaka(share, { whole: false })}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            aria-label={`${f.name} অংশ কমান`}
+                            onClick={() =>
+                              setRatioWeights((prev) => ({
+                                ...prev,
+                                [f.id]: Math.max(0, (prev[f.id] ?? 1) - 1),
+                              }))
+                            }
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--secondary)]/65 hover:bg-[var(--secondary)] cursor-pointer"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="w-10 text-center text-xs font-bold tabular-nums-bn">
+                            {toBanglaNumber(weight)}x
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`${f.name} অংশ বাড়ান`}
+                            onClick={() =>
+                              setRatioWeights((prev) => ({
+                                ...prev,
+                                [f.id]: Math.min(10, (prev[f.id] ?? 1) + 1),
+                              }))
+                            }
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--secondary)]/65 hover:bg-[var(--secondary)] cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Receipt Photo Attachment */}
+          <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label className="text-xs font-semibold">রসিদ / বিলের ছবি (ঐচ্ছিক, ডিভাইসে সেভ)</Label>
+              <div className="flex gap-1.5">
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleReceiptSelected}
+                  className="hidden"
+                />
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handleReceiptSelected}
+                  className="hidden"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs"
+                  disabled={compressingImage}
+                  onClick={() => cameraInputRef.current?.click()}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  ক্যামেরা
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs"
+                  disabled={compressingImage}
+                  onClick={() => galleryInputRef.current?.click()}
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  গ্যালারি
+                </Button>
+              </div>
+            </div>
+
+            {compressingImage && (
+              <p className="text-xs text-[var(--muted-foreground)] inline-flex items-center gap-1.5">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ছবি প্রসেস হচ্ছে…
+              </p>
+            )}
+
+            {receiptPreview && (
+              <div className="relative inline-block overflow-hidden rounded-xl border border-[var(--border)]">
+                <img
+                  src={receiptPreview}
+                  alt="রসিদের ছবি প্রিভিউ"
+                  className="max-h-40 w-auto object-contain"
+                />
+                <button
+                  type="button"
+                  aria-label="রসিদের ছবি সরান"
+                  onClick={handleRemoveReceipt}
+                  className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -612,7 +1168,7 @@ export function ExpenseFormSheet({
             >
               বাতিল
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button type="submit" disabled={submitting || compressingImage}>
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {editingExpense ? "আপডেট করুন" : "খরচ সেভ করুন"}
             </Button>
