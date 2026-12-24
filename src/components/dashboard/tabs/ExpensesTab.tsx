@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
+  Copy,
   Image as ImageIcon,
   Pencil,
   Plus,
@@ -34,6 +35,7 @@ interface ExpensesTabProps {
   friends: TripFriend[];
   onAddExpense: () => void;
   onEditExpense: (expense: TripExpense) => void;
+  onDuplicateExpense?: (expense: TripExpense) => void;
   onDeleteExpense: (expenseId: string) => Promise<void>;
 }
 
@@ -43,6 +45,7 @@ export function ExpensesTab({
   friends,
   onAddExpense,
   onEditExpense,
+  onDuplicateExpense,
   onDeleteExpense,
 }: ExpensesTabProps) {
   const [selectedCategory, setSelectedCategory] = useState<"all" | ExpenseCategory>("all");
@@ -337,6 +340,17 @@ export function ExpensesTab({
                             {formatTaka(exp.amount)}
                           </span>
                           <div className="flex items-center gap-1">
+                            {onDuplicateExpense && (
+                              <button
+                                type="button"
+                                title="একই খরচ আবার যোগ করুন"
+                                aria-label={`${exp.title} আবার যোগ`}
+                                onClick={() => onDuplicateExpense(exp)}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               aria-label={`${exp.title} সম্পাদনা`}

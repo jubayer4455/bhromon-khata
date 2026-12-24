@@ -1,8 +1,18 @@
-import { deviceStore, type ChecklistPresetKey } from "@/lib/device-store";
+import { deviceStore, type ChecklistPresetKey, type PersonalBundle } from "@/lib/device-store";
 import type {
   ChecklistCategory,
   ExpenseCategory,
+  MoneyBreakdownBatch,
+  PersonalBudget,
+  PersonalCategory,
+  PersonalDebt,
+  PersonalTransaction,
+  PersonalTransactionKind,
+  PersonalWallet,
+  PersonalWalletType,
   PublicTripSummary,
+  RecurringBill,
+  SavingsGoal,
   SplitType,
   Trip,
   TripBundle,
@@ -16,6 +26,10 @@ import type {
 export const dataService = {
   async listTrips(): Promise<Trip[]> {
     return deviceStore.listTrips();
+  },
+
+  async listAllTripExpenses(): Promise<TripExpense[]> {
+    return deviceStore.listAllTripExpenses();
   },
 
   async getTripBundle(tripId: string): Promise<TripBundle | null> {
@@ -139,5 +153,166 @@ export const dataService = {
 
   async loadSampleTrip(): Promise<Trip> {
     return deviceStore.loadSampleTrip();
+  },
+
+  async getPersonalBundle(): Promise<PersonalBundle> {
+    return deviceStore.getPersonalBundle();
+  },
+
+  async saveWallet(input: {
+    walletId?: string;
+    name: string;
+    type: PersonalWalletType;
+    opening_balance: number;
+  }): Promise<PersonalWallet> {
+    return deviceStore.saveWallet(input);
+  },
+
+  async deleteWallet(walletId: string): Promise<void> {
+    deviceStore.deleteWallet(walletId);
+  },
+
+  async reconcileWalletWithCount(
+    walletId: string,
+    countedTotal: number,
+    currentBalance: number,
+    occurredOn: string
+  ): Promise<PersonalTransaction | null> {
+    return deviceStore.reconcileWalletWithCount(walletId, countedTotal, currentBalance, occurredOn);
+  },
+
+  async savePersonalTransaction(input: {
+    txId?: string;
+    kind: PersonalTransactionKind;
+    title: string;
+    purpose?: string | null;
+    category: PersonalCategory;
+    amount: number;
+    fee_amount?: number;
+    wallet_id: string;
+    to_wallet_id?: string | null;
+    breakdown_id?: string | null;
+    occurred_on: string;
+    note?: string | null;
+    receipt_id?: string | null;
+    foreign_amount?: number | null;
+    foreign_currency?: string | null;
+    exchange_rate?: number | null;
+  }): Promise<PersonalTransaction> {
+    return deviceStore.savePersonalTransaction(input);
+  },
+
+  async deletePersonalTransaction(txId: string): Promise<void> {
+    deviceStore.deletePersonalTransaction(txId);
+  },
+
+  async createBreakdownBatch(input: {
+    title: string;
+    source_wallet_id?: string | null;
+    target_wallet_id: string;
+    initial_amount: number;
+    fee_amount?: number;
+    created_on: string;
+    note?: string | null;
+  }): Promise<MoneyBreakdownBatch> {
+    return deviceStore.createBreakdownBatch(input);
+  },
+
+  async toggleBreakdownBatchStatus(batchId: string): Promise<MoneyBreakdownBatch> {
+    return deviceStore.toggleBreakdownBatchStatus(batchId);
+  },
+
+  async deleteBreakdownBatch(batchId: string, deleteLinkedTransfer = false): Promise<void> {
+    deviceStore.deleteBreakdownBatch(batchId, deleteLinkedTransfer);
+  },
+
+  async savePersonalBudget(
+    category: "all" | PersonalCategory,
+    monthlyLimit: number
+  ): Promise<PersonalBudget> {
+    return deviceStore.savePersonalBudget(category, monthlyLimit);
+  },
+
+  async deletePersonalBudget(budgetId: string): Promise<void> {
+    deviceStore.deletePersonalBudget(budgetId);
+  },
+
+  async savePersonalDebt(input: {
+    debtId?: string;
+    direction: "lent" | "borrowed";
+    person_name: string;
+    person_phone?: string | null;
+    amount: number;
+    wallet_id?: string | null;
+    due_date?: string | null;
+    occurred_on: string;
+    note?: string | null;
+    syncWallet?: boolean;
+  }): Promise<PersonalDebt> {
+    return deviceStore.savePersonalDebt(input);
+  },
+
+  async addDebtPayment(
+    debtId: string,
+    input: { amount: number; paid_on: string; note?: string | null; syncWalletId?: string | null }
+  ): Promise<PersonalDebt> {
+    return deviceStore.addDebtPayment(debtId, input);
+  },
+
+  async deletePersonalDebt(debtId: string): Promise<void> {
+    deviceStore.deletePersonalDebt(debtId);
+  },
+
+  async saveRecurringBill(input: {
+    billId?: string;
+    title: string;
+    category: PersonalCategory;
+    amount: number;
+    wallet_id: string;
+    frequency: "monthly" | "weekly";
+    next_due_on: string;
+    active?: boolean;
+  }): Promise<RecurringBill> {
+    return deviceStore.saveRecurringBill(input);
+  },
+
+  async markRecurringBillPaid(
+    billId: string,
+    paidOn: string
+  ): Promise<{ bill: RecurringBill; tx: PersonalTransaction }> {
+    return deviceStore.markRecurringBillPaid(billId, paidOn);
+  },
+
+  async deleteRecurringBill(billId: string): Promise<void> {
+    deviceStore.deleteRecurringBill(billId);
+  },
+
+  async saveSavingsGoal(input: {
+    goalId?: string;
+    title: string;
+    target_amount: number;
+    saved_amount?: number;
+    target_date?: string | null;
+    wallet_id?: string | null;
+    note?: string | null;
+  }): Promise<SavingsGoal> {
+    return deviceStore.saveSavingsGoal(input);
+  },
+
+  async contributeSavingsGoal(
+    goalId: string,
+    amountDelta: number,
+    syncWalletId?: string | null,
+    occurredOn?: string
+  ): Promise<SavingsGoal> {
+    return deviceStore.contributeSavingsGoal(goalId, amountDelta, syncWalletId, occurredOn);
+  },
+
+  async deleteSavingsGoal(goalId: string): Promise<void> {
+    deviceStore.deleteSavingsGoal(goalId);
+  },
+
+  async loadSamplePersonalData(): Promise<void> {
+    deviceStore.loadSamplePersonalData();
   },
 };

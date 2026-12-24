@@ -53,10 +53,10 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
       const json = await deviceStore.exportFullBackupJson();
       const dateStamp = new Date().toISOString().slice(0, 10);
       const mode = await saveOrShareTextFile({
-        filename: `bhromon-khata-backup-${dateStamp}.json`,
+        filename: `zubro-cost-backup-${dateStamp}.json`,
         content: json,
         mimeType: "application/json;charset=utf-8;",
-        shareTitle: "ভ্রমণ খাতা পূর্ণ ব্যাকআপ",
+        shareTitle: "Zubro Cost পূর্ণ ব্যাকআপ",
       });
       showToast(
         mode === "native-share"
@@ -78,7 +78,11 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
       const text = await file.text();
       const count = deviceStore.importBackupJson(text, "merge");
       await onDataChanged();
-      showToast(`${toBanglaNumber(count)}টি ভ্রমণের ব্যাকআপ যুক্ত হয়েছে ✓`);
+      showToast(
+        count > 0
+          ? `${toBanglaNumber(count)}টি ভ্রমণ ও ব্যক্তিগত হিসাব ব্যাকআপ যুক্ত হয়েছে ✓`
+          : "ব্যক্তিগত হিসাবের ব্যাকআপ যুক্ত হয়েছে ✓"
+      );
       onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "ব্যাকআপ ফাইল পড়া যায়নি।");
@@ -92,6 +96,14 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
     deviceStore.loadSampleTrip();
     await onDataChanged();
     showToast("নমুনা ভ্রমণ (কক্সবাজার ট্রিপ) যোগ হয়েছে ✓");
+    onOpenChange(false);
+  };
+
+  const handleLoadSamplePersonal = async () => {
+    setError(null);
+    deviceStore.loadSamplePersonalData();
+    await onDataChanged();
+    showToast("নমুনা ব্যক্তিগত ও ভাঙানো হিসাব যোগ হয়েছে ✓");
     onOpenChange(false);
   };
 
@@ -134,7 +146,7 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
         open={open}
         onOpenChange={onOpenChange}
         title="ডিভাইস ডেটা, ব্যাকআপ ও নিরাপত্তা"
-        description="আপনার সব ভ্রমণের হিসাব কেবল এই ডিভাইসেই সংরক্ষিত থাকে — কোনো আলাদা ডেটাবেস বা সার্ভার নেই।"
+        description="আপনার ব্যক্তিগত পকেট ও ভ্রমণের সব হিসাব কেবল এই ডিভাইসেই সংরক্ষিত থাকে — কোনো আলাদা ডেটাবেস বা সার্ভার নেই।"
       >
         <div className="space-y-4">
           {error && (
@@ -235,9 +247,13 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
               নমুনা হিসাব ও ডেটা রিসেট
             </div>
             <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={handleLoadSamplePersonal}>
+                <Sparkles className="h-3.5 w-3.5" />
+                নমুনা পকেট হিসাব যোগ
+              </Button>
               <Button type="button" size="sm" variant="outline" onClick={handleLoadSample}>
                 <Sparkles className="h-3.5 w-3.5" />
-                নমুনা ট্রিপ যোগ করুন
+                নমুনা ট্রিপ যোগ
               </Button>
               <Button
                 type="button"
@@ -274,7 +290,7 @@ export function BackupSheet({ open, onOpenChange, onDataChanged }: BackupSheetPr
         open={clearConfirmOpen}
         onOpenChange={setClearConfirmOpen}
         title="এই ডিভাইসের সব ডেটা মুছে ফেলবেন?"
-        description="এতে আপনার সব ভ্রমণ, খরচ, জমা, রসিদের ছবি ও বন্ধুর তালিকা এই ডিভাইস থেকে স্থায়ীভাবে মুছে যাবে।"
+        description="এতে আপনার ব্যক্তিগত ওয়ালেট, খরচ, ধার-দেনা, সব ভ্রমণ এবং রসিদের ছবি এই ডিভাইস থেকে স্থায়ীভাবে মুছে যাবে।"
         onConfirm={handleClearAll}
       />
     </>

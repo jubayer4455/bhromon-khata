@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Delete, Lock, ShieldCheck, Wallet } from "lucide-react";
+import { Delete, Lock, ShieldCheck } from "lucide-react";
+import { ZubroLogo } from "@/components/ZubroLogo";
 import { Card, CardContent } from "@/components/ui/card";
 import { toBanglaNumber } from "@/lib/format";
 import { isPinLockEnabled, isSessionUnlocked, verifyPin } from "@/lib/pin-lock";
@@ -52,8 +53,8 @@ export function PinLockGate({ children }: PinLockGateProps) {
     <div className="min-h-screen flex items-center justify-center px-4 py-8">
       <Card className="w-full max-w-sm">
         <CardContent className="p-6 sm:p-7 space-y-6 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-3xl bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm">
-            <Wallet className="h-7 w-7" />
+          <div className="mx-auto flex items-center justify-center">
+            <ZubroLogo className="h-14 w-14 shadow-sm rounded-2xl" />
           </div>
 
           <div className="space-y-1">
@@ -61,7 +62,7 @@ export function PinLockGate({ children }: PinLockGateProps) {
               <Lock className="h-3.5 w-3.5" />
               প্রাইভেসি পিন লক
             </div>
-            <h1 className="text-xl font-bold pt-1">ভ্রমণ খাতা আনলক করুন</h1>
+            <h1 className="text-xl font-bold pt-1">Zubro Cost আনলক করুন</h1>
             <p className="text-xs text-[var(--muted-foreground)]">
               আপনার ডিভাইসের হিসাব দেখতে ৪ সংখ্যার পিন দিন।
             </p>

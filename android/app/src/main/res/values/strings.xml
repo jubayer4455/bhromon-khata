@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">ভ্রমণ খাতা</string>
-    <string name="title_activity_main">ভ্রমণ খাতা</string>
+    <string name="app_name">Zubro Cost</string>
+    <string name="title_activity_main">Zubro Cost</string>
     <string name="package_name">com.bhromonkhata.app</string>
     <string name="custom_url_scheme">com.bhromonkhata.app</string>
 </resources>

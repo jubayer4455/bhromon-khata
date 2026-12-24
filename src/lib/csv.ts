@@ -1,6 +1,9 @@
 import { getCategoryMeta } from "@/lib/categories";
 import { computeTripLedger, FUND_DISPLAY_NAME } from "@/lib/balances";
+import type { PersonalBundle } from "@/lib/device-store";
 import { saveOrShareTextFile } from "@/lib/export-file";
+import { getPersonalCategoryMeta } from "@/lib/personal-categories";
+import { computePersonalSummary } from "@/lib/personal-ledger";
 import type { TripBundle } from "@/types/database";
 
 function csvCell(value: string | number | null | undefined): string {
@@ -118,5 +121,79 @@ export async function downloadTripCsv(bundle: TripBundle): Promise<"native-share
     content: csv,
     mimeType: "text/csv;charset=utf-8;",
     shareTitle: `${bundle.trip.title} — CSV হিসাব`,
+  });
+}
+
+export function buildPersonalCsv(bundle: PersonalBundle): string {
+  const walletMap = new Map(bundle.wallets.map((w) => [w.id, w.name]));
+  const batchMap = new Map(bundle.breakdowns.map((b) => [b.id, b.title]));
+  const summary = computePersonalSummary(bundle.wallets, bundle.transactions);
+
+  const lines: string[] = [];
+  lines.push(csvRow(["Zubro Cost — ব্যক্তিগত পকেট, ওয়ালেট ও ভাঙানোর হিসাব"]));
+  lines.push("");
+
+  lines.push(csvRow(["=== ওয়ালেট ব্যালেন্স ==="]));
+  lines.push(csvRow(["ওয়ালেট", "ধরন", "বর্তমান ব্যালেন্স (BDT)"]));
+  for (const w of summary.wallets) {
+    lines.push(csvRow([w.wallet.name, w.wallet.type, w.balance]));
+  }
+  lines.push(csvRow(["সব মিলিয়ে হাতে আছে", "", summary.totalBalance]));
+  lines.push("");
+
+  lines.push(csvRow(["=== ব্যক্তিগত লেনদেন (আয়, খরচ ও ক্যাশ-আউট) ==="]));
+  lines.push(
+    csvRow([
+      "তারিখ",
+      "ধরন",
+      "বিবরণ",
+      "কোন কাজের জন্য",
+      "ক্যাটাগরি",
+      "ওয়ালেট",
+      "গন্তব্য / ভাঙানো ফান্ড",
+      "পরিমাণ (BDT)",
+      "চার্জ (BDT)",
+      "নোট",
+    ])
+  );
+
+  for (const tx of bundle.transactions) {
+    const kindLabel =
+      tx.kind === "income" ? "আয় / জমা" : tx.kind === "transfer" ? "ট্রান্সফার / ক্যাশ-আউট" : "খরচ / ভাঙা";
+    const targetOrBatch =
+      tx.to_wallet_id
+        ? (walletMap.get(tx.to_wallet_id) ?? "")
+        : tx.breakdown_id
+          ? (batchMap.get(tx.breakdown_id) ?? "")
+          : "";
+    lines.push(
+      csvRow([
+        tx.occurred_on,
+        kindLabel,
+        tx.title,
+        tx.purpose ?? "",
+        getPersonalCategoryMeta(tx.category).label,
+        walletMap.get(tx.wallet_id) ?? "অজানা",
+        targetOrBatch,
+        tx.amount,
+        tx.fee_amount,
+        tx.note ?? "",
+      ])
+    );
+  }
+
+  return "\uFEFF" + lines.join("\r\n");
+}
+
+export async function downloadPersonalCsv(
+  bundle: PersonalBundle
+): Promise<"native-share" | "web-download"> {
+  const csv = buildPersonalCsv(bundle);
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  return saveOrShareTextFile({
+    filename: `zubro-cost-personal-${dateStamp}.csv`,
+    content: csv,
+    mimeType: "text/csv;charset=utf-8;",
+    shareTitle: "Zubro Cost — ব্যক্তিগত হিসাব CSV",
   });
 }

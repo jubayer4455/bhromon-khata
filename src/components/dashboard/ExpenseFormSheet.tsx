@@ -25,6 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { FOREIGN_CURRENCIES, QUICK_ADD_AMOUNTS } from "@/lib/currencies";
 import { calculateEqualShares, calculateWeightedShares } from "@/lib/balances";
 import { EXPENSE_CATEGORIES } from "@/lib/categories";
 import {
@@ -62,6 +63,7 @@ interface ExpenseFormSheetProps {
   onOpenChange: (open: boolean) => void;
   friends: TripFriend[];
   editingExpense?: TripExpense | null;
+  duplicatingExpense?: TripExpense | null;
   editingShares?: TripExpenseShare[];
   onOpenAddFriend: () => void;
   onSave: (input: {
@@ -82,18 +84,6 @@ interface ExpenseFormSheetProps {
   }) => Promise<void>;
 }
 
-const QUICK_ADD_AMOUNTS = [100, 500, 1000, 2000];
-
-const FOREIGN_CURRENCIES = [
-  { code: "INR", label: "INR (₹)", defaultRate: "1.42" },
-  { code: "USD", label: "USD ($)", defaultRate: "120" },
-  { code: "THB", label: "THB (฿)", defaultRate: "3.55" },
-  { code: "NPR", label: "NPR (₨)", defaultRate: "0.89" },
-  { code: "MYR", label: "MYR (RM)", defaultRate: "27" },
-  { code: "AED", label: "AED", defaultRate: "32.7" },
-  { code: "EUR", label: "EUR (€)", defaultRate: "128" },
-] as const;
-
 const SPLIT_OPTIONS: ReadonlyArray<{ id: SplitType; label: string }> = [
   { id: "equal", label: "সমান" },
   { id: "selected", label: "নির্বাচিত" },
@@ -107,6 +97,7 @@ export function ExpenseFormSheet({
   onOpenChange,
   friends,
   editingExpense,
+  duplicatingExpense = null,
   editingShares = [],
   onOpenAddFriend,
   onSave,
@@ -160,21 +151,22 @@ export function ExpenseFormSheet({
     setQuickInput("");
     setReceiptDirty(false);
 
-    if (editingExpense) {
-      setTitle(editingExpense.title);
-      setPlace(editingExpense.place ?? "");
-      setCategory(editingExpense.category);
-      setAmountInput(String(editingExpense.amount));
-      setPaidBy(editingExpense.paid_by);
-      setSpentOn(editingExpense.spent_on);
-      setSplitType(editingExpense.split_type);
-      setNote(editingExpense.note ?? "");
+    const templateExpense = editingExpense ?? duplicatingExpense;
+    if (templateExpense) {
+      setTitle(templateExpense.title);
+      setPlace(templateExpense.place ?? "");
+      setCategory(templateExpense.category);
+      setAmountInput(String(templateExpense.amount));
+      setPaidBy(templateExpense.paid_by);
+      setSpentOn(editingExpense ? templateExpense.spent_on : todayIsoDate());
+      setSplitType(templateExpense.split_type);
+      setNote(templateExpense.note ?? "");
 
-      if (editingExpense.foreign_currency && editingExpense.foreign_amount) {
+      if (templateExpense.foreign_currency && templateExpense.foreign_amount) {
         setUseForeignCurrency(true);
-        setForeignCurrency(editingExpense.foreign_currency);
-        setForeignAmountInput(String(editingExpense.foreign_amount));
-        setExchangeRateInput(String(editingExpense.exchange_rate ?? 1));
+        setForeignCurrency(templateExpense.foreign_currency);
+        setForeignAmountInput(String(templateExpense.foreign_amount));
+        setExchangeRateInput(String(templateExpense.exchange_rate ?? 1));
       } else {
         setUseForeignCurrency(false);
         setForeignCurrency("INR");
@@ -182,14 +174,14 @@ export function ExpenseFormSheet({
         setExchangeRateInput("1.42");
       }
 
-      const expShares = editingShares.filter((s) => s.expense_id === editingExpense.id);
+      const expShares = editingShares.filter((s) => s.expense_id === templateExpense.id);
       const checkedIds = expShares.map((s) => s.friend_id);
       setSelectedIds(checkedIds.length > 0 ? checkedIds : friends.map((f) => f.id));
 
       const map: Record<string, string> = {};
       const pctMap: Record<string, string> = {};
       const rMap: Record<string, number> = {};
-      const total = Number(editingExpense.amount) || 1;
+      const total = Number(templateExpense.amount) || 1;
       for (const f of friends) {
         const match = expShares.find((s) => s.friend_id === f.id);
         const val = match ? Number(match.share_amount) : 0;
@@ -201,9 +193,9 @@ export function ExpenseFormSheet({
       setPercentValues(pctMap);
       setRatioWeights(rMap);
 
-      setReceiptId(editingExpense.receipt_id ?? null);
+      setReceiptId(editingExpense?.receipt_id ?? null);
       setReceiptPreview(null);
-      if (editingExpense.receipt_id) {
+      if (editingExpense?.receipt_id) {
         void getReceiptImage(editingExpense.receipt_id).then((img) => {
           if (img) setReceiptPreview(img);
         });
@@ -247,7 +239,7 @@ export function ExpenseFormSheet({
       setReceiptId(null);
       setReceiptPreview(null);
     }
-  }, [open, editingExpense, editingShares, friends]);
+  }, [open, editingExpense, duplicatingExpense, editingShares, friends]);
 
   const parsedAmount = useMemo(() => parsePositiveAmount(amountInput) ?? 0, [amountInput]);
 

@@ -2,8 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "redirects": [
     {
+      "source": "/downloads/zubro-cost.apk",
+      "destination": "https://github.com/jubayer4455/bhromon-khata/releases/download/v2.0.0/zubro-cost-v2.0.0.apk",
+      "permanent": false
+    },
+    {
       "source": "/downloads/bhromon-khata.apk",
-      "destination": "https://github.com/jubayer4455/bhromon-khata/releases/download/v1.1.0/bhromon-khata-v1.1.0.apk",
+      "destination": "https://github.com/jubayer4455/bhromon-khata/releases/download/v2.0.0/zubro-cost-v2.0.0.apk",
       "permanent": false
     }
   ],

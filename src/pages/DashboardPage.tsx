@@ -1,53 +1,55 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  Calendar,
-  Check,
-  Coins,
-  Compass,
-  Download,
-  HardDrive,
-  Loader2,
-  MapPin,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Share2,
-  Sparkles,
-  Target,
-  Trash2,
-  Wallet,
-} from "lucide-react";
+import { Download, HardDrive, Loader2 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
+import {
+  DesktopAppRail,
+  MobileBottomNav,
+  QuickAddMenuSheet,
+  type AppSection,
+} from "@/components/AppNavigation";
 import { ThemeToggleButton } from "@/components/ThemeToggleButton";
+import { ZubroLogo } from "@/components/ZubroLogo";
 import { BackupSheet } from "@/components/dashboard/BackupSheet";
 import { ContributionFormSheet } from "@/components/dashboard/ContributionFormSheet";
 import { ExpenseFormSheet } from "@/components/dashboard/ExpenseFormSheet";
 import { FriendFormSheet } from "@/components/dashboard/FriendFormSheet";
-import { FriendsSidebar } from "@/components/dashboard/FriendsSidebar";
 import { TripFormSheet } from "@/components/dashboard/TripFormSheet";
-import { BalancesTab } from "@/components/dashboard/tabs/BalancesTab";
-import { ChecklistTab } from "@/components/dashboard/tabs/ChecklistTab";
-import { ContributionsTab } from "@/components/dashboard/tabs/ContributionsTab";
-import { ExpensesTab } from "@/components/dashboard/tabs/ExpensesTab";
-import { FriendsTab } from "@/components/dashboard/tabs/FriendsTab";
+import { TripsWorkspace, type TripInnerTab } from "@/components/dashboard/TripsWorkspace";
+import { BreakdownBatchSheet } from "@/components/personal/BreakdownBatchSheet";
+import { DenominationModal } from "@/components/personal/DenominationModal";
+import { PersonalHomeView } from "@/components/personal/PersonalHomeView";
+import { PersonalTransactionSheet } from "@/components/personal/PersonalTransactionSheet";
+import { WalletManagementSheet } from "@/components/personal/WalletManagementSheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/contexts/ToastContext";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { APK_DOWNLOAD_FILENAME, APK_DOWNLOAD_URL, isNativeAndroidApp } from "@/lib/app-info";
+import {
+  APK_DOWNLOAD_FILENAME,
+  APK_DOWNLOAD_URL,
+  APP_NAME,
+  isNativeAndroidApp,
+} from "@/lib/app-info";
 import { computeTripLedger } from "@/lib/balances";
 import { downloadTripCsv } from "@/lib/csv";
 import { dataService } from "@/lib/data-service";
 import type { ChecklistPresetKey } from "@/lib/device-store";
-import { formatBanglaDateRange, formatTaka, toBanglaNumber } from "@/lib/format";
+import { todayIsoDate, toBanglaNumber } from "@/lib/format";
+import {
+  computeBreakdownSummaries,
+  computeBudgetStatuses,
+  computePersonalSummary,
+  getCurrentMonthPrefix,
+  type BreakdownBatchSummary,
+} from "@/lib/personal-ledger";
 import type {
   ChecklistCategory,
   ExpenseCategory,
+  PersonalTransaction,
+  PersonalTransactionKind,
   SplitType,
   Trip,
   TripContribution,
@@ -55,16 +57,26 @@ import type {
   TripFriend,
 } from "@/types/database";
 
-const ReportTab = lazy(() =>
-  import("@/components/dashboard/tabs/ReportTab").then((m) => ({ default: m.ReportTab }))
-);
 const ShareReportSheet = lazy(() =>
   import("@/components/dashboard/ShareReportSheet").then((m) => ({
     default: m.ShareReportSheet,
   }))
 );
+const PlannerView = lazy(() =>
+  import("@/components/personal/PlannerView").then((m) => ({ default: m.PlannerView }))
+);
+const ReportsOverviewView = lazy(() =>
+  import("@/components/personal/ReportsOverviewView").then((m) => ({
+    default: m.ReportsOverviewView,
+  }))
+);
 
-type DashboardTab = "expenses" | "contributions" | "friends" | "balances" | "checklist" | "report";
+function parseSectionParam(raw: string | null, hasTripParam: boolean): AppSection {
+  if (raw === "personal" || raw === "trips" || raw === "planner" || raw === "reports") {
+    return raw;
+  }
+  return hasTripParam ? "trips" : "personal";
+}
 
 export function DashboardPage() {
   const { showToast } = useToast();
@@ -72,29 +84,62 @@ export function DashboardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const isAndroid = isNativeAndroidApp();
 
-  useDocumentTitle("ড্যাশবোর্ড — ভ্রমণ খাতা");
+  useDocumentTitle("ড্যাশবোর্ড — Zubro Cost");
 
-  const [activeTab, setActiveTab] = useState<DashboardTab>("expenses");
+  const activeSection = useMemo(
+    () => parseSectionParam(searchParams.get("view"), Boolean(searchParams.get("trip"))),
+    [searchParams]
+  );
+
+  // Shared App Modals
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [backupSheetOpen, setBackupSheetOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Personal Modals
+  const [ptxSheetOpen, setPtxSheetOpen] = useState(false);
+  const [ptxInitialKind, setPtxInitialKind] = useState<PersonalTransactionKind>("expense");
+  const [ptxInitialBreakdownId, setPtxInitialBreakdownId] = useState<string | null>(null);
+  const [ptxInitialWalletId, setPtxInitialWalletId] = useState<string | null>(null);
+  const [editingPtx, setEditingPtx] = useState<PersonalTransaction | null>(null);
+  const [duplicatingPtx, setDuplicatingPtx] = useState<PersonalTransaction | null>(null);
+
+  const [walletSheetOpen, setWalletSheetOpen] = useState(false);
+  const [denomSheetOpen, setDenomSheetOpen] = useState(false);
+  const [breakdownSheetOpen, setBreakdownSheetOpen] = useState(false);
+  const [inspectingBatch, setInspectingBatch] = useState<BreakdownBatchSummary | null>(null);
+
+  // Trips Workspace State
+  const [tripInnerTab, setTripInnerTab] = useState<TripInnerTab>("expenses");
   const [tripSheetOpen, setTripSheetOpen] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [deleteTripOpen, setDeleteTripOpen] = useState(false);
 
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<TripExpense | null>(null);
+  const [duplicatingExpense, setDuplicatingExpense] = useState<TripExpense | null>(null);
 
   const [contribSheetOpen, setContribSheetOpen] = useState(false);
   const [editingContrib, setEditingContrib] = useState<TripContribution | null>(null);
 
   const [friendSheetOpen, setFriendSheetOpen] = useState(false);
   const [editingFriend, setEditingFriend] = useState<TripFriend | null>(null);
-
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
-  const [backupSheetOpen, setBackupSheetOpen] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Queries
+  const personalQuery = useQuery({
+    queryKey: ["personal-bundle"],
+    queryFn: () => dataService.getPersonalBundle(),
+  });
 
   const tripsQuery = useQuery({
     queryKey: ["trips"],
     queryFn: () => dataService.listTrips(),
+  });
+
+  const allTripExpensesQuery = useQuery({
+    queryKey: ["all-trip-expenses"],
+    queryFn: () => dataService.listAllTripExpenses(),
   });
 
   const friendNamesQuery = useQuery({
@@ -113,11 +158,20 @@ export function DashboardPage() {
     return trips[0].id;
   }, [trips, requestedTripId]);
 
-  useEffect(() => {
-    if (activeTripId && requestedTripId !== activeTripId) {
-      setSearchParams({ trip: activeTripId }, { replace: true });
+  const setActiveSection = (section: AppSection, explicitTripId?: string | null) => {
+    if (section === "trips") {
+      const tid = explicitTripId ?? activeTripId;
+      setSearchParams(tid ? { view: "trips", trip: tid } : { view: "trips" });
+    } else {
+      setSearchParams({ view: section });
     }
-  }, [activeTripId, requestedTripId, setSearchParams]);
+  };
+
+  useEffect(() => {
+    if (activeSection === "trips" && activeTripId && requestedTripId !== activeTripId) {
+      setSearchParams({ view: "trips", trip: activeTripId }, { replace: true });
+    }
+  }, [activeSection, activeTripId, requestedTripId, setSearchParams]);
 
   const bundleQuery = useQuery({
     queryKey: ["trip-bundle", activeTripId],
@@ -138,8 +192,55 @@ export function DashboardPage() {
     });
   }, [bundle]);
 
-  const invalidateTripData = async (tripId?: string | null) => {
+  // Personal derived calculations
+  const personalBundle = personalQuery.data;
+  const currentMonth = getCurrentMonthPrefix();
+  const today = todayIsoDate();
+
+  const personalSummary = useMemo(() => {
+    if (!personalBundle) {
+      return computePersonalSummary([], [], currentMonth, today);
+    }
+    return computePersonalSummary(
+      personalBundle.wallets,
+      personalBundle.transactions,
+      currentMonth,
+      today
+    );
+  }, [personalBundle, currentMonth, today]);
+
+  const breakdownSummaries = useMemo(() => {
+    if (!personalBundle) return [];
+    return computeBreakdownSummaries(
+      personalBundle.breakdowns,
+      personalBundle.transactions,
+      personalBundle.wallets
+    );
+  }, [personalBundle]);
+
+  const budgetStatuses = useMemo(() => {
+    if (!personalBundle) return [];
+    return computeBudgetStatuses(
+      personalBundle.budgets,
+      personalBundle.transactions,
+      currentMonth
+    );
+  }, [personalBundle, currentMonth]);
+
+  const overallBudgetStatus = budgetStatuses.find((b) => b.budget.category === "all") ?? null;
+
+  const upcomingBillsCount = useMemo(() => {
+    if (!personalBundle) return 0;
+    const limitDate = new Date();
+    limitDate.setDate(limitDate.getDate() + 3);
+    const limitIso = limitDate.toISOString().slice(0, 10);
+    return personalBundle.bills.filter((b) => b.active && b.next_due_on <= limitIso).length;
+  }, [personalBundle]);
+
+  const invalidateAllData = async (tripId?: string | null) => {
+    await queryClient.invalidateQueries({ queryKey: ["personal-bundle"] });
     await queryClient.invalidateQueries({ queryKey: ["trips"] });
+    await queryClient.invalidateQueries({ queryKey: ["all-trip-expenses"] });
     await queryClient.invalidateQueries({ queryKey: ["user-friend-names"] });
     if (tripId) {
       await queryClient.invalidateQueries({ queryKey: ["trip-bundle", tripId] });
@@ -148,7 +249,7 @@ export function DashboardPage() {
     }
   };
 
-  // Mutations
+  // Trip Mutations
   const saveTripMutation = useMutation({
     mutationFn: async (values: {
       title: string;
@@ -171,20 +272,18 @@ export function DashboardPage() {
     },
     onSuccess: async (savedTrip) => {
       const wasEditing = Boolean(editingTrip);
-      await invalidateTripData(savedTrip.id);
-      setSearchParams({ trip: savedTrip.id });
+      await invalidateAllData(savedTrip.id);
+      setActiveSection("trips", savedTrip.id);
       showToast(wasEditing ? "ভ্রমণের তথ্য আপডেট হয়েছে ✓" : "নতুন ভ্রমণ তৈরি হয়েছে ✓");
     },
   });
 
   const deleteTripMutation = useMutation({
-    mutationFn: async (tripId: string) => {
-      await dataService.deleteTrip(tripId);
-    },
+    mutationFn: (tripId: string) => dataService.deleteTrip(tripId),
     onSuccess: async () => {
       setDeleteTripOpen(false);
-      setSearchParams({});
-      await invalidateTripData();
+      await invalidateAllData();
+      setSearchParams({ view: "trips" });
       showToast("ভ্রমণটি মুছে ফেলা হয়েছে");
     },
   });
@@ -207,13 +306,10 @@ export function DashboardPage() {
       shares: Array<{ friend_id: string; share_amount: number }>;
     }) => {
       if (!activeTripId) throw new Error("কোনো ভ্রমণ নির্বাচিত নেই।");
-      return dataService.saveExpenseWithShares({
-        ...input,
-        tripId: activeTripId,
-      });
+      return dataService.saveExpenseWithShares({ ...input, tripId: activeTripId });
     },
     onSuccess: async (_data, vars) => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
       showToast(vars.expenseId ? "খরচ আপডেট হয়েছে ✓" : "খরচ সেভ হয়েছে ✓");
     },
   });
@@ -221,7 +317,7 @@ export function DashboardPage() {
   const deleteExpenseMutation = useMutation({
     mutationFn: (expenseId: string) => dataService.deleteExpense(expenseId),
     onSuccess: async () => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
       showToast("খরচটি মুছে ফেলা হয়েছে");
     },
   });
@@ -235,13 +331,10 @@ export function DashboardPage() {
       note: string | null;
     }) => {
       if (!activeTripId) throw new Error("কোনো ভ্রমণ নির্বাচিত নেই।");
-      return dataService.saveContribution({
-        ...input,
-        tripId: activeTripId,
-      });
+      return dataService.saveContribution({ ...input, tripId: activeTripId });
     },
     onSuccess: async (_data, vars) => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
       showToast(vars.contributionId ? "জমার তথ্য আপডেট হয়েছে ✓" : "টাকা জমা সেভ হয়েছে ✓");
     },
   });
@@ -249,7 +342,7 @@ export function DashboardPage() {
   const deleteContributionMutation = useMutation({
     mutationFn: (contributionId: string) => dataService.deleteContribution(contributionId),
     onSuccess: async () => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
       showToast("জমার হিসাব মুছে ফেলা হয়েছে");
     },
   });
@@ -264,7 +357,7 @@ export function DashboardPage() {
     },
     onSuccess: async () => {
       const wasEditing = Boolean(editingFriend);
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
       showToast(wasEditing ? "বন্ধুর তথ্য আপডেট হয়েছে ✓" : "বন্ধু যোগ হয়েছে ✓");
     },
   });
@@ -272,7 +365,7 @@ export function DashboardPage() {
   const deleteFriendMutation = useMutation({
     mutationFn: (friendId: string) => dataService.deleteFriendSafely(friendId),
     onSuccess: async () => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
       showToast("বন্ধুকে তালিকা থেকে সরানো হয়েছে");
     },
   });
@@ -285,13 +378,10 @@ export function DashboardPage() {
       settled_on: string;
     }) => {
       if (!activeTripId) throw new Error("কোনো ভ্রমণ নির্বাচিত নেই।");
-      return dataService.createSettlement({
-        ...input,
-        tripId: activeTripId,
-      });
+      return dataService.createSettlement({ ...input, tripId: activeTripId });
     },
     onSuccess: async () => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
       showToast("পরিশোধ রেকর্ড করা হয়েছে ✓");
     },
   });
@@ -299,7 +389,7 @@ export function DashboardPage() {
   const deleteSettlementMutation = useMutation({
     mutationFn: (settlementId: string) => dataService.deleteSettlement(settlementId),
     onSuccess: async () => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
       showToast("পরিশোধের হিসাব বাতিল হয়েছে");
     },
   });
@@ -307,8 +397,8 @@ export function DashboardPage() {
   const loadSampleMutation = useMutation({
     mutationFn: () => dataService.loadSampleTrip(),
     onSuccess: async (trip) => {
-      await invalidateTripData(trip.id);
-      setSearchParams({ trip: trip.id });
+      await invalidateAllData(trip.id);
+      setActiveSection("trips", trip.id);
       showToast("নমুনা ভ্রমণ (কক্সবাজার ট্রিপ) যোগ হয়েছে ✓");
     },
   });
@@ -319,21 +409,21 @@ export function DashboardPage() {
       return dataService.addChecklistItem(activeTripId, input.title, input.category);
     },
     onSuccess: async () => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
     },
   });
 
   const toggleChecklistMutation = useMutation({
     mutationFn: (itemId: string) => dataService.toggleChecklistItem(itemId),
     onSuccess: async () => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
     },
   });
 
   const deleteChecklistMutation = useMutation({
     mutationFn: (itemId: string) => dataService.deleteChecklistItem(itemId),
     onSuccess: async () => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
     },
   });
 
@@ -343,7 +433,7 @@ export function DashboardPage() {
       return dataService.applyChecklistPreset(activeTripId, presetKey);
     },
     onSuccess: async (count) => {
-      await invalidateTripData(activeTripId);
+      await invalidateAllData(activeTripId);
       if (count > 0) {
         showToast(`${toBanglaNumber(count)}টি চেকলিস্ট আইটেম যোগ হয়েছে ✓`);
       } else {
@@ -352,7 +442,7 @@ export function DashboardPage() {
     },
   });
 
-  const handleDownloadCsv = async () => {
+  const handleDownloadTripCsv = async () => {
     if (!bundle) return;
     try {
       const mode = await downloadTripCsv(bundle);
@@ -366,40 +456,40 @@ export function DashboardPage() {
     }
   };
 
-  const budgetValue = bundle?.trip.budget ? Number(bundle.trip.budget) : null;
-  const budgetPct =
-    budgetValue && ledger ? Math.min(100, Math.round((ledger.totalExpenses / budgetValue) * 100)) : 0;
-  const budgetRemaining =
-    budgetValue && ledger ? Math.round(budgetValue - ledger.totalExpenses) : 0;
+  const openPersonalTxModal = (
+    kind: PersonalTransactionKind,
+    opts?: { breakdownId?: string | null; walletId?: string | null }
+  ) => {
+    setEditingPtx(null);
+    setDuplicatingPtx(null);
+    setPtxInitialKind(kind);
+    setPtxInitialBreakdownId(opts?.breakdownId ?? null);
+    setPtxInitialWalletId(opts?.walletId ?? null);
+    setPtxSheetOpen(true);
+  };
 
   return (
-    <div className="min-h-screen pb-24 md:pb-12">
-      {/* Header */}
+    <div className="min-h-screen pb-24 lg:pb-12">
+      {/* Top App Header */}
       <header className="sticky top-0 z-30 border-b border-[var(--border)]/80 bg-[var(--card)]/90 backdrop-blur-md no-print">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3 min-w-0">
             {isAndroid ? (
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm">
-                <Wallet className="h-5 w-5" />
-              </div>
+              <ZubroLogo className="h-10 w-10 shrink-0 rounded-2xl shadow-sm" />
             ) : (
-              <Link
-                to="/"
-                title="হোম পাতা"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm"
-              >
-                <Wallet className="h-5 w-5" />
+              <Link to="/" title="হোম পাতা" className="shrink-0">
+                <ZubroLogo className="h-10 w-10 rounded-2xl shadow-sm" />
               </Link>
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-lg font-bold leading-tight truncate">ভ্রমণ খাতা</span>
+                <span className="text-lg font-bold leading-tight truncate">{APP_NAME}</span>
                 <Badge variant="outline" className="hidden sm:inline-flex text-[10px] px-2 py-0">
                   অফলাইন
                 </Badge>
               </div>
               <span className="block text-xs text-[var(--muted-foreground)] truncate">
-                এই ডিভাইসে সংরক্ষিত
+                দৈনিক পকেট ও ভ্রমণ হিসাব · ডিভাইসে সংরক্ষিত
               </span>
             </div>
           </div>
@@ -427,607 +517,315 @@ export function DashboardPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] space-y-6 px-4 pt-6 sm:px-6 lg:px-8">
-        {/* Top section */}
-        <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1">
-            <span className="inline-block text-xs font-bold tracking-wide text-[var(--primary)]">
-              হিসাবখাতা
-            </span>
-            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-              ভ্রমণের হিসাব রাখুন
-            </h1>
-            <p className="text-sm text-[var(--muted-foreground)] sm:text-base">
-              কোথায় কত খরচ হলো আর বন্ধুরা কে কত দিল—সব দেখুন এক নজরে।
-            </p>
-          </div>
-          <Button
-            type="button"
-            onClick={() => {
-              setEditingTrip(null);
-              setTripSheetOpen(true);
-            }}
-            className="w-full sm:w-auto shrink-0"
-          >
-            <Plus className="h-4 w-4" />
-            নতুন ভ্রমণ
-          </Button>
-        </section>
+      <div className="mx-auto flex max-w-[1440px] items-start gap-6 px-4 pt-6 sm:px-6 lg:px-8">
+        <DesktopAppRail
+          activeSection={activeSection}
+          onChangeSection={(sec) => setActiveSection(sec)}
+          onOpenQuickAdd={() => setQuickAddOpen(true)}
+        />
 
-        {actionError && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-[var(--negative-bg)] px-4 py-3 text-sm text-[var(--negative)]"
-          >
-            <span>{actionError}</span>
-            <button
-              type="button"
-              onClick={() => setActionError(null)}
-              className="text-xs font-bold underline cursor-pointer"
+        <main className="min-w-0 flex-1 space-y-6">
+          {actionError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-[var(--negative-bg)] px-4 py-3 text-sm text-[var(--negative)]"
             >
-              বন্ধ
-            </button>
-          </div>
-        )}
+              <span>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="text-xs font-bold underline cursor-pointer"
+              >
+                বন্ধ
+              </button>
+            </div>
+          )}
 
-        {/* Loading / Error / Empty trips states */}
-        {tripsQuery.isLoading ? (
-          <Card>
-            <CardContent className="flex flex-col items-center justify-center py-16 gap-3">
-              <Loader2 className="h-7 w-7 animate-spin text-[var(--primary)]" />
-              <p className="font-medium">হিসাবখাতা খোলা হচ্ছে…</p>
-            </CardContent>
-          </Card>
-        ) : tripsQuery.isError ? (
-          <Card>
-            <CardContent className="flex flex-col items-center justify-center py-14 text-center gap-4">
-              <AlertTriangle className="h-8 w-8 text-[var(--negative)]" />
-              <p className="font-bold">ভ্রমণের তালিকা লোড করা যায়নি</p>
-              <Button type="button" onClick={() => tripsQuery.refetch()}>
-                <RefreshCw className="h-4 w-4" />
-                আবার চেষ্টা করুন
-              </Button>
-            </CardContent>
-          </Card>
-        ) : trips.length === 0 ? (
-          <Card>
-            <CardContent className="flex flex-col items-center justify-center py-16 px-6 text-center space-y-4">
-              <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[var(--secondary)] text-[var(--primary)]">
-                <Compass className="h-8 w-8" />
-              </div>
-              <div className="space-y-1 max-w-md">
-                <h2 className="text-xl font-bold">আপনার প্রথম ভ্রমণ শুরু করুন</h2>
-                <p className="text-sm text-[var(--muted-foreground)]">
-                  কোথায় ঘুরতে যাচ্ছেন এবং সাথে কোন কোন বন্ধু আছে তা লিখে প্রথম ভ্রমণের খাতা
-                  খুলুন। সব তথ্য কেবল এই ডিভাইসেই জমা থাকবে।
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <Button
-                  type="button"
-                  size="lg"
-                  onClick={() => {
-                    setEditingTrip(null);
-                    setTripSheetOpen(true);
-                  }}
-                >
-                  <Plus className="h-4 w-4" />
-                  নতুন ভ্রমণ তৈরি করুন
-                </Button>
-                <Button
-                  type="button"
-                  size="lg"
-                  variant="outline"
-                  disabled={loadSampleMutation.isPending}
-                  onClick={() => loadSampleMutation.mutate()}
-                >
-                  <Sparkles className="h-4 w-4" />
-                  নমুনা ভ্রমণ দেখুন
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        ) : (
-          <>
-            {/* Trip Switcher */}
-            <section className="space-y-2.5">
-              <h2 className="text-sm font-bold text-[var(--muted-foreground)]">
-                আপনার ভ্রমণগুলো ({toBanglaNumber(trips.length)})
-              </h2>
-              <div className="flex gap-3 overflow-x-auto scrollbar-none pb-1">
-                {trips.map((trip) => {
-                  const isActive = trip.id === activeTripId;
-                  return (
-                    <button
-                      key={trip.id}
-                      type="button"
-                      onClick={() => setSearchParams({ trip: trip.id })}
-                      className={`group flex min-w-[200px] max-w-[260px] shrink-0 items-center justify-between gap-3 rounded-3xl border px-4 py-3 text-left transition-all cursor-pointer ${
-                        isActive
-                          ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm"
-                          : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--secondary)]/70"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate font-bold text-sm">{trip.title}</p>
-                        <p
-                          className={`mt-0.5 inline-flex items-center gap-1 text-xs truncate ${
-                            isActive
-                              ? "text-[var(--primary-foreground)]/95"
-                              : "text-[var(--muted-foreground)]"
-                          }`}
-                        >
-                          <MapPin className="h-3 w-3 shrink-0" />
-                          <span className="truncate">
-                            {trip.destination || "গন্তব্য নির্ধারিত নয়"}
-                          </span>
-                        </p>
-                      </div>
-                      {isActive && (
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20">
-                          <Check className="h-3.5 w-3.5" />
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+          {activeSection === "personal" && (
+            <PersonalHomeView
+              summary={personalSummary}
+              breakdowns={breakdownSummaries}
+              transactions={personalBundle?.transactions ?? []}
+              overallBudgetStatus={overallBudgetStatus}
+              upcomingBillsCount={upcomingBillsCount}
+              onAddTx={(kind, wId) => openPersonalTxModal(kind, { walletId: wId ?? null })}
+              onEditTx={(tx) => {
+                setDuplicatingPtx(null);
+                setEditingPtx(tx);
+                setPtxInitialKind(tx.kind);
+                setPtxSheetOpen(true);
+              }}
+              onDuplicateTx={(tx) => {
+                setEditingPtx(null);
+                setDuplicatingPtx(tx);
+                setPtxInitialKind(tx.kind);
+                setPtxSheetOpen(true);
+              }}
+              onDeleteTx={async (txId) => {
+                await dataService.deletePersonalTransaction(txId);
+                await invalidateAllData();
+                showToast("লেনদেন মুছে ফেলা হয়েছে");
+              }}
+              onOpenWallets={() => setWalletSheetOpen(true)}
+              onOpenDenomination={() => setDenomSheetOpen(true)}
+              onOpenNewBreakdown={() => {
+                setInspectingBatch(null);
+                setBreakdownSheetOpen(true);
+              }}
+              onInspectBreakdown={(item) => {
+                setInspectingBatch(item);
+                setBreakdownSheetOpen(true);
+              }}
+              onAddExpenseToBreakdown={(batchId, targetWId) =>
+                openPersonalTxModal("expense", { breakdownId: batchId, walletId: targetWId })
+              }
+              onLoadSamplePersonal={async () => {
+                await dataService.loadSamplePersonalData();
+                await invalidateAllData();
+                showToast("নমুনা পকেট ও ভাঙানো হিসাব যোগ হয়েছে ✓");
+              }}
+              onGoToPlanner={() => setActiveSection("planner")}
+            />
+          )}
 
-            {/* Active Trip Content */}
-            {bundleQuery.isLoading ? (
-              <Card>
-                <CardContent className="flex flex-col items-center justify-center py-16 gap-3">
-                  <Loader2 className="h-7 w-7 animate-spin text-[var(--primary)]" />
-                  <p className="font-medium">হিসাবখাতা খোলা হচ্ছে…</p>
-                </CardContent>
-              </Card>
-            ) : bundleQuery.isError ? (
-              <Card>
-                <CardContent className="flex flex-col items-center justify-center py-14 text-center gap-4">
-                  <AlertTriangle className="h-8 w-8 text-[var(--negative)]" />
-                  <p className="font-bold">ভ্রমণের তথ্য লোড করতে সমস্যা হয়েছে।</p>
-                  <Button type="button" onClick={() => bundleQuery.refetch()}>
-                    <RefreshCw className="h-4 w-4" />
-                    আবার চেষ্টা করুন
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : !bundle || !ledger ? (
-              <Card>
-                <CardContent className="py-14 text-center space-y-3">
-                  <p className="text-lg font-bold">এই ভ্রমণটি পাওয়া যায়নি।</p>
-                  <Button type="button" variant="outline" onClick={() => setSearchParams({})}>
-                    অন্য ভ্রমণ দেখুন
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="space-y-6">
-                {/* 4 Summary Cards */}
-                <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-                  <Card>
-                    <CardContent className="p-4 sm:p-5">
-                      <span className="text-xs font-medium text-[var(--muted-foreground)]">
-                        মোট খরচ
-                      </span>
-                      <p className="mt-1.5 text-xl font-bold sm:text-2xl tabular-nums-bn">
-                        {formatTaka(ledger.totalExpenses)}
-                      </p>
-                      <p className="mt-1 text-xs text-[var(--muted-foreground)] tabular-nums-bn">
-                        {toBanglaNumber(ledger.expenseCount)}টি খরচের হিসাব
-                      </p>
-                    </CardContent>
-                  </Card>
-
-                  <Card>
-                    <CardContent className="p-4 sm:p-5">
-                      <span className="text-xs font-medium text-[var(--muted-foreground)]">
-                        বন্ধুদের জমা
-                      </span>
-                      <p className="mt-1.5 text-xl font-bold sm:text-2xl tabular-nums-bn">
-                        {formatTaka(ledger.totalContributions)}
-                      </p>
-                      <p className="mt-1 text-xs text-[var(--muted-foreground)] tabular-nums-bn">
-                        {toBanglaNumber(ledger.contributingFriendCount)}জনের কাছ থেকে
-                      </p>
-                    </CardContent>
-                  </Card>
-
-                  <Card
-                    className={
-                      ledger.cashInHand < 0
-                        ? "border-rose-200 bg-[var(--negative-bg)]/60"
-                        : undefined
-                    }
-                  >
-                    <CardContent className="p-4 sm:p-5">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-medium text-[var(--muted-foreground)]">
-                          হাতে আছে
-                        </span>
-                        {ledger.cashInHand < 0 && (
-                          <Badge variant="negative" className="text-[10px] px-2 py-0">
-                            ঘাটতি
-                          </Badge>
-                        )}
-                      </div>
-                      <p
-                        className={`mt-1.5 text-xl font-bold sm:text-2xl tabular-nums-bn ${
-                          ledger.cashInHand < 0
-                            ? "text-[var(--negative)]"
-                            : ledger.cashInHand > 0
-                              ? "text-[var(--positive)]"
-                              : ""
-                        }`}
-                      >
-                        {formatTaka(ledger.cashInHand)}
-                      </p>
-                      <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-                        {ledger.cashInHand < 0
-                          ? "ফান্ডের চেয়ে বেশি খরচ হয়েছে"
-                          : "জমা − ফান্ড থেকে খরচ"}
-                      </p>
-                    </CardContent>
-                  </Card>
-
-                  <Card>
-                    <CardContent className="p-4 sm:p-5">
-                      <span className="text-xs font-medium text-[var(--muted-foreground)]">
-                        জনপ্রতি খরচ
-                      </span>
-                      <p className="mt-1.5 text-xl font-bold sm:text-2xl tabular-nums-bn">
-                        {formatTaka(ledger.perPersonAverage)}
-                      </p>
-                      <p className="mt-1 text-xs text-[var(--muted-foreground)] tabular-nums-bn">
-                        {bundle.friends.length > 0
-                          ? `${toBanglaNumber(bundle.friends.length)} জন বন্ধুর গড় ভাগ`
-                          : "বন্ধু যোগ করলে গড় দেখাবে"}
-                      </p>
-                    </CardContent>
-                  </Card>
-                </section>
-
-                {/* Optional Budget Progress Bar */}
-                {budgetValue !== null && budgetValue > 0 && (
-                  <Card>
-                    <CardContent className="p-4 sm:px-6 sm:py-4 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-                        <span className="inline-flex items-center gap-1.5 font-bold">
-                          <Target className="h-4 w-4 text-[var(--primary)]" />
-                          ভ্রমণ বাজেট ({formatTaka(budgetValue)})
-                        </span>
-                        <span
-                          className={`font-semibold tabular-nums-bn ${
-                            budgetRemaining < 0
-                              ? "text-[var(--negative)]"
-                              : budgetPct >= 80
-                                ? "text-amber-700"
-                                : "text-[var(--positive)]"
-                          }`}
-                        >
-                          {budgetRemaining < 0
-                            ? `বাজেট অতিক্রম করেছে ${formatTaka(Math.abs(budgetRemaining))}`
-                            : `বাজেট বাকি আছে ${formatTaka(budgetRemaining)} (${toBanglaNumber(
-                                budgetPct
-                              )}% ব্যবহৃত)`}
-                        </span>
-                      </div>
-                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--secondary)]">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            budgetRemaining < 0
-                              ? "bg-[var(--negative)]"
-                              : budgetPct >= 80
-                                ? "bg-amber-500"
-                                : "bg-[var(--primary)]"
-                          }`}
-                          style={{ width: `${budgetPct}%` }}
-                        />
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-
-                {/* Trip Header Card */}
-                <Card>
-                  <CardContent className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[var(--muted-foreground)]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5 text-[var(--primary)]" />
-                          {formatBanglaDateRange(bundle.trip.start_date, bundle.trip.end_date)}
-                        </span>
-                        {bundle.trip.destination && (
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="h-3.5 w-3.5 text-[var(--primary)]" />
-                            {bundle.trip.destination}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-2xl font-bold tracking-tight sm:text-3xl truncate">
-                          {bundle.trip.title}
-                        </h2>
-                        <button
-                          type="button"
-                          aria-label="ভ্রমণ সম্পাদনা"
-                          onClick={() => {
-                            setEditingTrip(bundle.trip);
-                            setTripSheetOpen(true);
-                          }}
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="ভ্রমণ মুছুন"
-                          onClick={() => setDeleteTripOpen(true)}
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--negative-bg)] hover:text-[var(--negative)] cursor-pointer"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          setEditingExpense(null);
-                          setExpenseSheetOpen(true);
-                        }}
-                      >
-                        <Plus className="h-4 w-4" />
-                        খরচ যোগ
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => {
-                          setEditingContrib(null);
-                          setContribSheetOpen(true);
-                        }}
-                      >
-                        <Coins className="h-4 w-4" />
-                        টাকা জমা
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setShareSheetOpen(true)}
-                      >
-                        <Share2 className="h-4 w-4" />
-                        রিপোর্ট শেয়ার
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleDownloadCsv()}
-                      >
-                        <Download className="h-4 w-4" />
-                        CSV ডাউনলোড
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Desktop 2-column (tabs/expenses left wider, friends/contributions right) */}
-                <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
-                  <div className="lg:col-span-8 min-w-0">
-                    <Tabs
-                      value={activeTab}
-                      onValueChange={(val) => setActiveTab(val as DashboardTab)}
-                    >
-                      <TabsList>
-                        <TabsTrigger value="expenses">খরচ</TabsTrigger>
-                        <TabsTrigger value="contributions">জমা</TabsTrigger>
-                        <TabsTrigger value="friends">বন্ধুরা</TabsTrigger>
-                        <TabsTrigger value="balances">হিসাব</TabsTrigger>
-                        <TabsTrigger value="checklist">চেকলিস্ট</TabsTrigger>
-                        <TabsTrigger value="report">রিপোর্ট</TabsTrigger>
-                      </TabsList>
-
-                      <TabsContent value="expenses">
-                        <ExpensesTab
-                          expenses={bundle.expenses}
-                          shares={bundle.shares}
-                          friends={bundle.friends}
-                          onAddExpense={() => {
-                            setEditingExpense(null);
-                            setExpenseSheetOpen(true);
-                          }}
-                          onEditExpense={(exp) => {
-                            setEditingExpense(exp);
-                            setExpenseSheetOpen(true);
-                          }}
-                          onDeleteExpense={async (id) => {
-                            try {
-                              await deleteExpenseMutation.mutateAsync(id);
-                            } catch (err) {
-                              setActionError(
-                                err instanceof Error ? err.message : "খরচ মুছে ফেলা যায়নি।"
-                              );
-                            }
-                          }}
-                        />
-                      </TabsContent>
-
-                      <TabsContent value="contributions">
-                        <ContributionsTab
-                          contributions={bundle.contributions}
-                          friends={bundle.friends}
-                          onAddContribution={() => {
-                            setEditingContrib(null);
-                            setContribSheetOpen(true);
-                          }}
-                          onEditContribution={(item) => {
-                            setEditingContrib(item);
-                            setContribSheetOpen(true);
-                          }}
-                          onDeleteContribution={async (id) => {
-                            try {
-                              await deleteContributionMutation.mutateAsync(id);
-                            } catch (err) {
-                              setActionError(
-                                err instanceof Error ? err.message : "জমা মুছে ফেলা যায়নি।"
-                              );
-                            }
-                          }}
-                        />
-                      </TabsContent>
-
-                      <TabsContent value="friends">
-                        <FriendsTab
-                          friends={bundle.friends}
-                          expenses={bundle.expenses}
-                          shares={bundle.shares}
-                          contributions={bundle.contributions}
-                          settlements={bundle.settlements}
-                          ledger={ledger}
-                          onAddFriend={() => {
-                            setEditingFriend(null);
-                            setFriendSheetOpen(true);
-                          }}
-                          onEditFriend={(friend) => {
-                            setEditingFriend(friend);
-                            setFriendSheetOpen(true);
-                          }}
-                          onDeleteFriend={async (friendId) => {
-                            try {
-                              await deleteFriendMutation.mutateAsync(friendId);
-                            } catch (err) {
-                              setActionError(
-                                err instanceof Error ? err.message : "বন্ধু মুছে ফেলা যায়নি।"
-                              );
-                            }
-                          }}
-                        />
-                      </TabsContent>
-
-                      <TabsContent value="balances">
-                        <BalancesTab
-                          tripTitle={bundle.trip.title}
-                          friends={bundle.friends}
-                          settlements={bundle.settlements}
-                          ledger={ledger}
-                          onMarkSettled={async (input) => {
-                            try {
-                              await settleMutation.mutateAsync(input);
-                            } catch (err) {
-                              setActionError(
-                                err instanceof Error ? err.message : "পরিশোধ সংরক্ষণ করা যায়নি।"
-                              );
-                            }
-                          }}
-                          onDeleteSettlement={async (id) => {
-                            try {
-                              await deleteSettlementMutation.mutateAsync(id);
-                            } catch (err) {
-                              setActionError(
-                                err instanceof Error ? err.message : "হিসাব মুছে ফেলা যায়নি।"
-                              );
-                            }
-                          }}
-                        />
-                      </TabsContent>
-
-                      <TabsContent value="checklist">
-                        <ChecklistTab
-                          items={bundle.checklist}
-                          onAddItem={async (title, category) => {
-                            await addChecklistMutation.mutateAsync({ title, category });
-                          }}
-                          onToggleItem={async (itemId) => {
-                            await toggleChecklistMutation.mutateAsync(itemId);
-                          }}
-                          onDeleteItem={async (itemId) => {
-                            await deleteChecklistMutation.mutateAsync(itemId);
-                          }}
-                          onApplyPreset={async (presetKey) => {
-                            await applyChecklistPresetMutation.mutateAsync(presetKey);
-                          }}
-                        />
-                      </TabsContent>
-
-                      <TabsContent value="report">
-                        <Suspense
-                          fallback={
-                            <Card>
-                              <CardContent className="flex items-center justify-center py-12 gap-2 text-sm text-[var(--muted-foreground)]">
-                                <Loader2 className="h-4 w-4 animate-spin text-[var(--primary)]" />
-                                রিপোর্ট তৈরি হচ্ছে…
-                              </CardContent>
-                            </Card>
-                          }
-                        >
-                          <ReportTab
-                            expenses={bundle.expenses}
-                            ledger={ledger}
-                            onShareReport={() => setShareSheetOpen(true)}
-                            onDownloadCsv={() => void handleDownloadCsv()}
-                          />
-                        </Suspense>
-                      </TabsContent>
-                    </Tabs>
-                  </div>
-
-                  <aside className="hidden lg:block lg:col-span-4 sticky top-20">
-                    <FriendsSidebar
-                      ledger={ledger}
-                      onAddContribution={() => {
-                        setEditingContrib(null);
-                        setContribSheetOpen(true);
-                      }}
-                      onAddFriend={() => {
-                        setEditingFriend(null);
-                        setFriendSheetOpen(true);
-                      }}
-                      onGoToBalances={() => setActiveTab("balances")}
-                    />
-                  </aside>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </main>
-
-      {/* Mobile sticky bottom bar */}
-      {bundle && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--card)]/95 px-4 py-3 backdrop-blur-md md:hidden no-print">
-          <div className="mx-auto grid max-w-md grid-cols-2 gap-2.5">
-            <Button
-              type="button"
-              className="w-full"
-              onClick={() => {
+          {activeSection === "trips" && (
+            <TripsWorkspace
+              trips={trips}
+              tripsLoading={tripsQuery.isLoading}
+              tripsError={tripsQuery.isError}
+              onRefetchTrips={() => void tripsQuery.refetch()}
+              activeTripId={activeTripId}
+              onSelectTrip={(id) => setActiveSection("trips", id)}
+              bundle={bundle}
+              bundleLoading={bundleQuery.isLoading}
+              bundleError={bundleQuery.isError}
+              onRefetchBundle={() => void bundleQuery.refetch()}
+              ledger={ledger}
+              activeTab={tripInnerTab}
+              onTabChange={setTripInnerTab}
+              onNewTrip={() => {
+                setEditingTrip(null);
+                setTripSheetOpen(true);
+              }}
+              onEditTrip={(trip) => {
+                setEditingTrip(trip);
+                setTripSheetOpen(true);
+              }}
+              onDeleteTrip={() => setDeleteTripOpen(true)}
+              onLoadSampleTrip={() => loadSampleMutation.mutate()}
+              sampleLoading={loadSampleMutation.isPending}
+              onAddExpense={() => {
                 setEditingExpense(null);
+                setDuplicatingExpense(null);
                 setExpenseSheetOpen(true);
               }}
-            >
-              <Plus className="h-4 w-4" />
-              খরচ যোগ
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
-              onClick={() => {
+              onEditExpense={(exp) => {
+                setDuplicatingExpense(null);
+                setEditingExpense(exp);
+                setExpenseSheetOpen(true);
+              }}
+              onDuplicateExpense={(exp) => {
+                setEditingExpense(null);
+                setDuplicatingExpense(exp);
+                setExpenseSheetOpen(true);
+              }}
+              onDeleteExpense={async (id) => {
+                try {
+                  await deleteExpenseMutation.mutateAsync(id);
+                } catch (err) {
+                  setActionError(err instanceof Error ? err.message : "খরচ মুছে ফেলা যায়নি।");
+                }
+              }}
+              onAddContribution={() => {
                 setEditingContrib(null);
                 setContribSheetOpen(true);
               }}
+              onEditContribution={(item) => {
+                setEditingContrib(item);
+                setContribSheetOpen(true);
+              }}
+              onDeleteContribution={async (id) => {
+                try {
+                  await deleteContributionMutation.mutateAsync(id);
+                } catch (err) {
+                  setActionError(err instanceof Error ? err.message : "জমা মুছে ফেলা যায়নি।");
+                }
+              }}
+              onAddFriend={() => {
+                setEditingFriend(null);
+                setFriendSheetOpen(true);
+              }}
+              onEditFriend={(friend) => {
+                setEditingFriend(friend);
+                setFriendSheetOpen(true);
+              }}
+              onDeleteFriend={async (friendId) => {
+                try {
+                  await deleteFriendMutation.mutateAsync(friendId);
+                } catch (err) {
+                  setActionError(err instanceof Error ? err.message : "বন্ধু মুছে ফেলা যায়নি।");
+                }
+              }}
+              onMarkSettled={async (input) => {
+                try {
+                  await settleMutation.mutateAsync(input);
+                } catch (err) {
+                  setActionError(
+                    err instanceof Error ? err.message : "পরিশোধ সংরক্ষণ করা যায়নি।"
+                  );
+                }
+              }}
+              onDeleteSettlement={async (id) => {
+                try {
+                  await deleteSettlementMutation.mutateAsync(id);
+                } catch (err) {
+                  setActionError(err instanceof Error ? err.message : "হিসাব মুছে ফেলা যায়নি।");
+                }
+              }}
+              onAddChecklistItem={async (title, category) => {
+                await addChecklistMutation.mutateAsync({ title, category });
+              }}
+              onToggleChecklistItem={async (itemId) => {
+                await toggleChecklistMutation.mutateAsync(itemId);
+              }}
+              onDeleteChecklistItem={async (itemId) => {
+                await deleteChecklistMutation.mutateAsync(itemId);
+              }}
+              onApplyChecklistPreset={async (presetKey) => {
+                await applyChecklistPresetMutation.mutateAsync(presetKey);
+              }}
+              onShareReport={() => setShareSheetOpen(true)}
+              onDownloadCsv={() => void handleDownloadTripCsv()}
+            />
+          )}
+
+          {activeSection === "planner" && personalBundle && (
+            <Suspense
+              fallback={
+                <Card>
+                  <CardContent className="flex items-center justify-center py-14 gap-2 text-sm text-[var(--muted-foreground)]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--primary)]" />
+                    পরিকল্পনা খোলা হচ্ছে…
+                  </CardContent>
+                </Card>
+              }
             >
-              <Coins className="h-4 w-4" />
-              টাকা জমা
-            </Button>
-          </div>
-        </div>
+              <PlannerView
+                wallets={personalBundle.wallets}
+                budgetStatuses={budgetStatuses}
+                debts={personalBundle.debts}
+                bills={personalBundle.bills}
+                goals={personalBundle.savingsGoals}
+                onChanged={() => invalidateAllData()}
+              />
+            </Suspense>
+          )}
+
+          {activeSection === "reports" && personalBundle && (
+            <Suspense
+              fallback={
+                <Card>
+                  <CardContent className="flex items-center justify-center py-14 gap-2 text-sm text-[var(--muted-foreground)]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--primary)]" />
+                    রিপোর্ট লোড হচ্ছে…
+                  </CardContent>
+                </Card>
+              }
+            >
+              <ReportsOverviewView
+                personalBundle={personalBundle}
+                trips={trips}
+                allTripExpenses={allTripExpensesQuery.data ?? []}
+                onOpenBackup={() => setBackupSheetOpen(true)}
+              />
+            </Suspense>
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Native Bottom Nav */}
+      <MobileBottomNav
+        activeSection={activeSection}
+        onChangeSection={(sec) => setActiveSection(sec)}
+        onOpenQuickAdd={() => setQuickAddOpen(true)}
+      />
+
+      {/* Quick Add Menu */}
+      <QuickAddMenuSheet
+        open={quickAddOpen}
+        onOpenChange={setQuickAddOpen}
+        hasActiveTrip={Boolean(bundle)}
+        onSelectPersonalExpense={() => openPersonalTxModal("expense")}
+        onSelectPersonalIncome={() => openPersonalTxModal("income")}
+        onSelectNewBreakdown={() => {
+          setInspectingBatch(null);
+          setBreakdownSheetOpen(true);
+        }}
+        onSelectTripExpense={() => {
+          if (bundle) {
+            setActiveSection("trips", bundle.trip.id);
+            setEditingExpense(null);
+            setDuplicatingExpense(null);
+            setExpenseSheetOpen(true);
+          } else {
+            setActiveSection("trips");
+            setEditingTrip(null);
+            setTripSheetOpen(true);
+          }
+        }}
+        onSelectDenomination={() => setDenomSheetOpen(true)}
+      />
+
+      {/* Personal Sheets */}
+      {personalBundle && (
+        <>
+          <PersonalTransactionSheet
+            open={ptxSheetOpen}
+            onOpenChange={setPtxSheetOpen}
+            wallets={personalBundle.wallets}
+            activeBreakdowns={personalBundle.breakdowns.filter((b) => b.status === "active")}
+            initialKind={ptxInitialKind}
+            initialBreakdownId={ptxInitialBreakdownId}
+            initialWalletId={ptxInitialWalletId}
+            editingTx={editingPtx}
+            duplicatingTx={duplicatingPtx}
+            onSaved={() => invalidateAllData()}
+          />
+
+          <WalletManagementSheet
+            open={walletSheetOpen}
+            onOpenChange={setWalletSheetOpen}
+            walletsWithBalance={personalSummary.wallets}
+            onChanged={() => invalidateAllData()}
+          />
+
+          <DenominationModal
+            open={denomSheetOpen}
+            onOpenChange={setDenomSheetOpen}
+            walletsWithBalance={personalSummary.wallets}
+            onReconciled={() => invalidateAllData()}
+          />
+
+          <BreakdownBatchSheet
+            open={breakdownSheetOpen}
+            onOpenChange={setBreakdownSheetOpen}
+            wallets={personalBundle.wallets}
+            inspectingSummary={inspectingBatch}
+            onChanged={() => invalidateAllData()}
+            onAddExpenseToBatch={(batchId, targetWId) =>
+              openPersonalTxModal("expense", { breakdownId: batchId, walletId: targetWId })
+            }
+          />
+        </>
       )}
 
-      {/* Sheets / Modals */}
+      {/* Backup & Trip Sheets */}
+      <BackupSheet
+        open={backupSheetOpen}
+        onOpenChange={setBackupSheetOpen}
+        onDataChanged={() => invalidateAllData()}
+      />
+
       <TripFormSheet
         open={tripSheetOpen}
         onOpenChange={setTripSheetOpen}
@@ -1038,14 +836,6 @@ export function DashboardPage() {
         }}
       />
 
-      <BackupSheet
-        open={backupSheetOpen}
-        onOpenChange={setBackupSheetOpen}
-        onDataChanged={async () => {
-          await invalidateTripData();
-        }}
-      />
-
       {bundle && (
         <>
           <ExpenseFormSheet
@@ -1053,6 +843,7 @@ export function DashboardPage() {
             onOpenChange={setExpenseSheetOpen}
             friends={bundle.friends}
             editingExpense={editingExpense}
+            duplicatingExpense={duplicatingExpense}
             editingShares={bundle.shares}
             onOpenAddFriend={() => {
               setEditingFriend(null);

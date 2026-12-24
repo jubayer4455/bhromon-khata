@@ -118,3 +118,122 @@ export interface PublicTripSummary {
     Pick<TripSettlement, "id" | "from_friend_id" | "to_friend_id" | "amount" | "settled_on">
   >;
 }
+
+// ============================================================
+// Zubro Cost — Personal Wallet, Cash-Breakdown & Finance Types
+// ============================================================
+
+export type PersonalWalletType = "cash" | "bkash" | "nagad" | "bank" | "savings";
+
+export type PersonalTransactionKind = "expense" | "income" | "transfer";
+
+export type PersonalCategory =
+  | "food"
+  | "groceries"
+  | "transport"
+  | "bills"
+  | "health"
+  | "shopping"
+  | "family"
+  | "education"
+  | "entertainment"
+  | "salary"
+  | "freelance"
+  | "gift"
+  | "cashout"
+  | "other";
+
+export interface PersonalWallet {
+  id: string;
+  name: string;
+  type: PersonalWalletType;
+  opening_balance: number;
+  created_at: string;
+}
+
+export interface MoneyBreakdownBatch {
+  id: string;
+  title: string;
+  source_wallet_id: string | null;
+  target_wallet_id: string;
+  initial_amount: number;
+  fee_amount: number;
+  created_on: string;
+  status: "active" | "closed";
+  note: string | null;
+  transfer_tx_id?: string | null;
+  created_at: string;
+}
+
+export interface PersonalTransaction {
+  id: string;
+  kind: PersonalTransactionKind;
+  title: string;
+  purpose: string | null;
+  category: PersonalCategory;
+  amount: number;
+  fee_amount: number;
+  wallet_id: string;
+  to_wallet_id?: string | null;
+  breakdown_id?: string | null;
+  occurred_on: string;
+  note: string | null;
+  receipt_id?: string | null;
+  foreign_amount?: number | null;
+  foreign_currency?: string | null;
+  exchange_rate?: number | null;
+  created_at: string;
+}
+
+export interface PersonalBudget {
+  id: string;
+  category: "all" | PersonalCategory;
+  monthly_limit: number;
+  created_at: string;
+}
+
+export interface DebtRepayment {
+  id: string;
+  amount: number;
+  paid_on: string;
+  note: string | null;
+}
+
+export interface PersonalDebt {
+  id: string;
+  direction: "lent" | "borrowed";
+  person_name: string;
+  person_phone: string | null;
+  amount: number;
+  paid_amount: number;
+  wallet_id: string | null;
+  due_date: string | null;
+  occurred_on: string;
+  note: string | null;
+  payments: DebtRepayment[];
+  created_at: string;
+}
+
+export interface RecurringBill {
+  id: string;
+  title: string;
+  category: PersonalCategory;
+  amount: number;
+  wallet_id: string;
+  frequency: "monthly" | "weekly";
+  next_due_on: string;
+  last_paid_on: string | null;
+  active: boolean;
+  created_at: string;
+}
+
+export interface SavingsGoal {
+  id: string;
+  title: string;
+  target_amount: number;
+  saved_amount: number;
+  target_date: string | null;
+  wallet_id: string | null;
+  note: string | null;
+  created_at: string;
+}

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { calculateEqualShares, computeTripLedger } from "./balances";
-import { buildTripCsv } from "./csv";
+import { buildPersonalCsv, buildTripCsv } from "./csv";
 import { deviceStore } from "./device-store";
+import { computeBreakdownSummaries, computePersonalSummary } from "./personal-ledger";
 import { disablePinLock, enablePinLock, isPinLockEnabled, verifyPin } from "./pin-lock";
 import { decodeShareSnapshot, encodeShareSnapshot } from "./share-snapshot";
 
@@ -185,5 +186,90 @@ describe("device-local ledger, backup/restore, and CRUD flows", () => {
     expect(await verifyPin("2580")).toBe(true);
     expect(await verifyPin("0000")).toBe(false);
     disablePinLock();
+  });
+
+  it("manages personal wallets, money breakdown batches, debts, recurring bills, savings goals, and CSV export", () => {
+    const initBundle = deviceStore.getPersonalBundle();
+    expect(initBundle.wallets.length).toBeGreaterThanOrEqual(4);
+    const cashWallet = initBundle.wallets.find((w) => w.type === "cash")!;
+    const bkashWallet = initBundle.wallets.find((w) => w.type === "bkash")!;
+
+    deviceStore.saveWallet({
+      walletId: bkashWallet.id,
+      name: bkashWallet.name,
+      type: bkashWallet.type,
+      opening_balance: 10000,
+    });
+
+    const batch = deviceStore.createBreakdownBatch({
+      title: "বিকাশ থেকে ৫,০০০ ক্যাশ-আউট",
+      source_wallet_id: bkashWallet.id,
+      target_wallet_id: cashWallet.id,
+      initial_amount: 5000,
+      fee_amount: 93,
+      created_on: "2026-12-20",
+      note: "সাপ্তাহিক বাজার",
+    });
+
+    deviceStore.savePersonalTransaction({
+      kind: "expense",
+      title: "দুপুরের বাজার",
+      purpose: "বাসার সবজি ও মাছ",
+      category: "groceries",
+      amount: 1200,
+      fee_amount: 0,
+      wallet_id: cashWallet.id,
+      breakdown_id: batch.id,
+      occurred_on: "2026-12-21",
+      note: null,
+    });
+
+    const debt = deviceStore.savePersonalDebt({
+      direction: "lent",
+      person_name: "রাফি",
+      person_phone: "01711223344",
+      amount: 2000,
+      wallet_id: cashWallet.id,
+      due_date: "2026-12-30",
+      occurred_on: "2026-12-21",
+      note: "বাস ভাড়ার জন্য",
+    });
+    deviceStore.addDebtPayment(debt.id, { amount: 750, paid_on: "2026-12-22", note: "নগদ ফেরত" });
+
+    const bill = deviceStore.saveRecurringBill({
+      title: "বাসার ওয়াইফাই",
+      category: "bills",
+      amount: 1000,
+      wallet_id: bkashWallet.id,
+      frequency: "monthly",
+      next_due_on: "2026-12-25",
+    });
+    deviceStore.markRecurringBillPaid(bill.id, "2026-12-24");
+
+    const goal = deviceStore.saveSavingsGoal({
+      title: "নতুন ফোন ফান্ড",
+      target_amount: 20000,
+      saved_amount: 5000,
+      target_date: "2027-06-01",
+      wallet_id: null,
+      note: null,
+    });
+    deviceStore.contributeSavingsGoal(goal.id, 1500);
+
+    const updated = deviceStore.getPersonalBundle();
+    const summary = computePersonalSummary(updated.wallets, updated.transactions, "2026-12");
+    expect(summary.walletBalanceMap.get(cashWallet.id)).toBe(3800);
+    // bKash: 10000 - 5093 (cashout + fee) - 1000 (recurring bill paid) = 3907
+    expect(summary.walletBalanceMap.get(bkashWallet.id)).toBe(3907);
+
+    const bSums = computeBreakdownSummaries(updated.breakdowns, updated.transactions, updated.wallets);
+    expect(bSums[0].remaining).toBe(3800);
+    expect(updated.debts[0].paid_amount).toBe(750);
+    expect(updated.bills[0].next_due_on).toBe("2027-01-25");
+    expect(updated.savingsGoals[0].saved_amount).toBe(6500);
+
+    const pCsv = buildPersonalCsv(updated);
+    expect(pCsv.startsWith("\uFEFF")).toBe(true);
+    expect(pCsv).toContain("দুপুরের বাজার");
   });
 });

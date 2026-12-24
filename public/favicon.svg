@@ -1,6 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="34" fill="#2E6B4E" />
-  <rect x="28" y="38" width="72" height="52" rx="12" fill="none" stroke="#FAF7F0" stroke-width="7" />
-  <path d="M28 52h58a10 10 0 0 1 10 10v10a10 10 0 0 1-10 10H28" fill="none" stroke="#FAF7F0" stroke-width="7" />
-  <circle cx="80" cy="67" r="5" fill="#FAF7F0" />
+  <defs>
+    <linearGradient id="zubro-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1D4E37" />
+      <stop offset="55%" stop-color="#2E6B4E" />
+      <stop offset="100%" stop-color="#3D8461" />
+    </linearGradient>
+    <linearGradient id="zubro-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCE694" />
+      <stop offset="100%" stop-color="#E6A12E" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="34" fill="url(#zubro-bg)" />
+  <rect
+    x="10"
+    y="10"
+    width="108"
+    height="108"
+    rx="26"
+    fill="none"
+    stroke="#FAF7F0"
+    stroke-opacity="0.18"
+    stroke-width="2.5"
+  />
+  <path
+    d="M35 38h52c3.2 0 4.9 3.8 2.7 6.3L41 90h52"
+    fill="none"
+    stroke="#FAF7F0"
+    stroke-width="12.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="91" cy="37" r="12" fill="#1D4E37" />
+  <circle cx="91" cy="37" r="8.5" fill="url(#zubro-gold)" />
+  <circle cx="93" cy="90" r="6" fill="url(#zubro-gold)" />
 </svg>

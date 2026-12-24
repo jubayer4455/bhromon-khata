@@ -115,12 +115,12 @@ export function BalancesTab({
     const toPhone = s.toFriendId ? friendMap.get(s.toFriendId)?.phone : null;
     const phonePart = toPhone ? ` (নম্বর: ${toPhone})` : "";
     if (s.fromFriendId === null) {
-      return `“${tripTitle}” ভ্রমণের ট্রিপ ফান্ড থেকে ${s.toName} ফেরত পাবে ${formatTaka(s.amount)}। — ভ্রমণ খাতা`;
+      return `“${tripTitle}” ভ্রমণের ট্রিপ ফান্ড থেকে ${s.toName} ফেরত পাবে ${formatTaka(s.amount)}। — Zubro Cost`;
     }
     if (s.toFriendId === null) {
-      return `ভাই ${s.fromName}, “${tripTitle}” ভ্রমণের ট্রিপ ফান্ডে তোমার দিতে হবে ${formatTaka(s.amount)}। ধন্যবাদ! — ভ্রমণ খাতা`;
+      return `ভাই ${s.fromName}, “${tripTitle}” ভ্রমণের ট্রিপ ফান্ডে তোমার দিতে হবে ${formatTaka(s.amount)}। ধন্যবাদ! — Zubro Cost`;
     }
-    return `ভাই ${s.fromName}, “${tripTitle}” ভ্রমণের হিসাবে ${s.toName} তোমার কাছ থেকে পাবে ${formatTaka(s.amount)}${phonePart}। ধন্যবাদ! — ভ্রমণ খাতা`;
+    return `ভাই ${s.fromName}, “${tripTitle}” ভ্রমণের হিসাবে ${s.toName} তোমার কাছ থেকে পাবে ${formatTaka(s.amount)}${phonePart}। ধন্যবাদ! — Zubro Cost`;
   };
 
   const buildWhatsAppUrl = (s: SettleUpSuggestion): string => {

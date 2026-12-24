@@ -1,6 +1,11 @@
-import type { ExpenseCategory, SplitType } from "@/types/database";
+import type {
+  ExpenseCategory,
+  PersonalTransactionKind,
+  PersonalWalletType,
+  SplitType,
+} from "@/types/database";
 import { EXPENSE_CATEGORIES } from "@/lib/categories";
-import { parsePositiveAmount } from "@/lib/format";
+import { parseNonNegativeAmount, parsePositiveAmount } from "@/lib/format";
 
 export const MAX_TRIP_TITLE = 120;
 export const MAX_DESTINATION = 120;
@@ -167,6 +172,121 @@ export function validateContributionInput(input: {
   }
   if (input.note && input.note.length > MAX_NOTE) {
     return "নোট সর্বোচ্চ ৫০০ অক্ষরের মধ্যে হতে হবে।";
+  }
+  return null;
+}
+
+const VALID_WALLET_TYPES = new Set<string>(["cash", "bkash", "nagad", "bank", "savings"]);
+
+export function validateWalletInput(input: {
+  name: string;
+  type: PersonalWalletType | string;
+  opening_balance: string | number;
+}): string | null {
+  const name = input.name.trim();
+  if (!name) return "ওয়ালেটের নাম লিখুন।";
+  if (name.length > 60) return "ওয়ালেটের নাম সর্বোচ্চ ৬০ অক্ষরের মধ্যে হতে হবে।";
+  if (!VALID_WALLET_TYPES.has(input.type)) return "সঠিক ওয়ালেটের ধরন নির্বাচন করুন।";
+  const bal = parseNonNegativeAmount(input.opening_balance);
+  if (bal === null || bal > MAX_AMOUNT) return "সঠিক প্রারম্ভিক ব্যালেন্স লিখুন (০ বা বেশি)।";
+  return null;
+}
+
+export function validatePersonalTransactionInput(input: {
+  kind: PersonalTransactionKind;
+  title: string;
+  purpose?: string | null;
+  amount: string | number;
+  fee_amount?: string | number | null;
+  wallet_id: string;
+  to_wallet_id?: string | null;
+  occurred_on: string;
+  note?: string | null;
+}): string | null {
+  const title = input.title.trim();
+  if (!title) return "লেনদেনের বিবরণ লিখুন।";
+  if (title.length > MAX_EXPENSE_TITLE) return "বিবরণ সর্বোচ্চ ১৪০ অক্ষরের মধ্যে হতে হবে।";
+  if (input.purpose && input.purpose.trim().length > MAX_EXPENSE_PLACE) {
+    return "কাজের বিবরণ সর্বোচ্চ ১৪০ অক্ষরের মধ্যে হতে হবে।";
+  }
+  const amount = parsePositiveAmount(input.amount);
+  if (amount === null || amount > MAX_AMOUNT) return "সঠিক টাকার পরিমাণ লিখুন (০-এর বেশি)।";
+  if (input.fee_amount !== undefined && input.fee_amount !== null && String(input.fee_amount).trim() !== "") {
+    const fee = parseNonNegativeAmount(input.fee_amount);
+    if (fee === null || fee > MAX_AMOUNT) return "সঠিক চার্জ/ফি লিখুন।";
+  }
+  if (!input.wallet_id.trim()) return "ওয়ালেট নির্বাচন করুন।";
+  if (input.kind === "transfer") {
+    if (!input.to_wallet_id?.trim()) return "কোন ওয়ালেটে নেবেন তা নির্বাচন করুন।";
+    if (input.to_wallet_id === input.wallet_id) return "উৎস ও গন্তব্য ওয়ালেট আলাদা হতে হবে।";
+  }
+  if (!input.occurred_on.trim()) return "তারিখ নির্বাচন করুন।";
+  if (input.note && input.note.length > MAX_NOTE) return "নোট সর্বোচ্চ ৫০০ অক্ষরের মধ্যে হতে হবে।";
+  return null;
+}
+
+export function validateBreakdownBatchInput(input: {
+  title: string;
+  target_wallet_id: string;
+  source_wallet_id?: string | null;
+  initial_amount: string | number;
+  fee_amount?: string | number | null;
+}): string | null {
+  const title = input.title.trim();
+  if (!title) return "নোট বা টাকা ভাঙানোর শিরোনাম লিখুন।";
+  if (title.length > MAX_EXPENSE_TITLE) return "শিরোনাম সর্বোচ্চ ১৪০ অক্ষরের মধ্যে হতে হবে।";
+  if (!input.target_wallet_id.trim()) return "কোন ওয়ালেটে টাকা রাখবেন তা নির্বাচন করুন।";
+  if (input.source_wallet_id && input.source_wallet_id === input.target_wallet_id) {
+    return "উৎস ও গন্তব্য ওয়ালেট আলাদা হতে হবে।";
+  }
+  const amount = parsePositiveAmount(input.initial_amount);
+  if (amount === null || amount > MAX_AMOUNT) return "ভাঙানো টাকার সঠিক পরিমাণ লিখুন।";
+  if (input.fee_amount !== undefined && input.fee_amount !== null && String(input.fee_amount).trim() !== "") {
+    const fee = parseNonNegativeAmount(input.fee_amount);
+    if (fee === null || fee > MAX_AMOUNT) return "সঠিক চার্জের পরিমাণ লিখুন।";
+  }
+  return null;
+}
+
+export function validateDebtInput(input: {
+  person_name: string;
+  amount: string | number;
+  occurred_on: string;
+}): string | null {
+  const name = input.person_name.trim();
+  if (!name) return "ব্যক্তির নাম লিখুন।";
+  if (name.length > MAX_FRIEND_NAME) return "নাম সর্বোচ্চ ৬০ অক্ষরের মধ্যে হতে হবে।";
+  const amount = parsePositiveAmount(input.amount);
+  if (amount === null || amount > MAX_AMOUNT) return "সঠিক টাকার পরিমাণ লিখুন (০-এর বেশি)।";
+  if (!input.occurred_on.trim()) return "তারিখ নির্বাচন করুন।";
+  return null;
+}
+
+export function validateRecurringBillInput(input: {
+  title: string;
+  amount: string | number;
+  wallet_id: string;
+  next_due_on: string;
+}): string | null {
+  if (!input.title.trim()) return "বিল বা সাবস্ক্রিপশনের নাম লিখুন।";
+  const amount = parsePositiveAmount(input.amount);
+  if (amount === null || amount > MAX_AMOUNT) return "সঠিক বিলের পরিমাণ লিখুন।";
+  if (!input.wallet_id.trim()) return "ওয়ালেট নির্বাচন করুন।";
+  if (!input.next_due_on.trim()) return "পরিশোধের তারিখ দিন।";
+  return null;
+}
+
+export function validateSavingsGoalInput(input: {
+  title: string;
+  target_amount: string | number;
+  saved_amount?: string | number | null;
+}): string | null {
+  if (!input.title.trim()) return "জমানোর লক্ষ্যের নাম লিখুন।";
+  const target = parsePositiveAmount(input.target_amount);
+  if (target === null || target > MAX_AMOUNT) return "সঠিক লক্ষ্যমাত্রা লিখুন (০-এর বেশি)।";
+  if (input.saved_amount !== undefined && input.saved_amount !== null && String(input.saved_amount).trim() !== "") {
+    const saved = parseNonNegativeAmount(input.saved_amount);
+    if (saved === null || saved > MAX_AMOUNT) return "সঠিক জমানো পরিমাণ লিখুন।";
   }
   return null;
 }

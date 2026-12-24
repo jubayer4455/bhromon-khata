@@ -1,28 +1,28 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  BarChart3,
-  Calculator,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Banknote,
+  CalendarClock,
   Camera,
-  CheckCircle2,
-  CheckSquare,
   Code2,
-  Coins,
+  Compass,
   Download,
   ExternalLink,
-  FileSpreadsheet,
+  HandCoins,
   HardDrive,
+  Layers,
   Lock,
-  MapPin,
-  Mic,
+  PiggyBank,
   QrCode,
-  Receipt,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Wallet,
 } from "lucide-react";
 import { ThemeToggleButton } from "@/components/ThemeToggleButton";
+import { ZubroLogo } from "@/components/ZubroLogo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,54 +31,56 @@ import {
   APK_DOWNLOAD_FILENAME,
   APK_DOWNLOAD_URL,
   APK_SIZE_LABEL,
+  APP_NAME,
+  APP_SUBTITLE,
   APP_VERSION,
   GITHUB_REPO_URL,
   toBanglaVersion,
 } from "@/lib/app-info";
 import { formatTaka } from "@/lib/format";
 
-type PreviewTab = "summary" | "settle" | "checklist" | "share";
+type PreviewTab = "wallet" | "breakdown" | "planner" | "trip";
 
 export function LandingPage() {
-  useDocumentTitle("ভ্রমণ খাতা — ওপেন সোর্স অফলাইন ভ্রমণ হিসাব অ্যাপ");
-  const [previewTab, setPreviewTab] = useState<PreviewTab>("summary");
+  useDocumentTitle(`${APP_NAME} — ${APP_SUBTITLE}`);
+  const [previewTab, setPreviewTab] = useState<PreviewTab>("wallet");
 
   const features = [
     {
-      icon: Receipt,
-      title: "কোথায় কত খরচ হলো ও বিদেশি মুদ্রা",
+      icon: Wallet,
+      title: "সব ওয়ালেট এক জায়গায় (কত আছে)",
       description:
-        "খাবার, যাতায়াত, হোটেল, টিকিট বা কেনাকাটা—স্থান ও নোটসহ খরচ লিখুন। বিদেশি ট্যুরে INR/USD/THB অটো ৳-এ হিসাব হবে।",
+        "ক্যাশ/মানিব্যাগ, বিকাশ, নগদ, ব্যাংক ও সঞ্চয়—সব অ্যাকাউন্ট মিলিয়ে মুহূর্তেই দেখুন মোট কত টাকা হাতে আছে।",
     },
     {
-      icon: Calculator,
-      title: "৫ ধরনের খরচ ভাগ ও অটো মীমাংসা",
+      icon: Layers,
+      title: "নোট ও ক্যাশ-আউট ভাঙানো (কোন কাজে কত)",
       description:
-        "সবাই সমান, নির্বাচিতরা, কাস্টম (৳), শতাংশ (%) অথবা অনুপাত (১x, ২x)—সর্বনিম্ন লেনদেনে কে কাকে কত দেবে অটো হিসাব।",
+        "বিকাশ থেকে ১০,০০০ ক্যাশ-আউট বা ৫,০০০ টাকার নোট ভেঙে ঠিক কোন কোন কাজে কত খরচ হলো ও কত বাকি রইল তার লাইভ ট্র্যাক।",
     },
     {
-      icon: Camera,
-      title: "বিল/রসিদের ছবি ও বাংলা ভয়েস",
+      icon: Banknote,
+      title: "নোট গণনা ক্যালকুলেটর (৳১,০০০..৳১)",
       description:
-        "ক্যামেরা বা গ্যালারি থেকে রসিদের ছবি কম্প্রেস করে ডিভাইসেই সেভ রাখুন, অথবা বাংলায় মুখে বলে দ্রুত খরচ যোগ করুন।",
+        "পকেটের আসল নোট গুনে ১ ক্লিকেই অ্যাপের ক্যাশ ব্যালেন্সের সাথে মিলিয়ে নিন—১ টাকাও গরমিল হবে না।",
     },
     {
-      icon: CheckSquare,
-      title: "প্রস্তুতি ও প্যাকিং চেকলিস্ট",
+      icon: HandCoins,
+      title: "ধার-দেনা (পাওনা-বাকি) ও WhatsApp",
       description:
-        "সমুদ্র, পাহাড় বা বিদেশ ভ্রমণের ১-ক্লিক চেকলিস্ট টেমপ্লেট, টিকিট-হোটেল কনফার্মেশন ও প্যাকিং অগ্রগতি ট্র্যাকিং।",
+        "কে কত পাবে বা আপনি কার কাছে পাবেন, আংশিক পরিশোধের হিসাব এবং ১-ক্লিকে WhatsApp রিমাইন্ডার মেসেজ।",
     },
     {
-      icon: QrCode,
-      title: "QR কোড, রিড-অনলি লিংক ও CSV",
+      icon: CalendarClock,
+      title: "মাসিক বাজেট, নিয়মিত বিল ও সঞ্চয় লক্ষ্য",
       description:
-        "কোনো সার্ভার ছাড়াই বন্ধুদের QR কোড বা শেয়ার লিংক দিন, অথবা PNG ছবি, WhatsApp তাগাদা ও Excel CSV শেয়ার করুন।",
+        "দৈনিক খরচের গতি দেখে বাজেট আর কতদিন চলবে, বাসা ভাড়া/ওয়াইফাই বিল রিমাইন্ডার ও ফোন/ট্যুরের জন্য সেভিংস গোল।",
     },
     {
-      icon: Lock,
-      title: "১০০% অফলাইন + পিন লক + PWA",
+      icon: Compass,
+      title: "বন্ধুদের ট্যুর হিসাব ও QR মীমাংসা",
       description:
-        "লগইন বা আলাদা ডেটাবেস ছাড়াই নিজস্ব ডিভাইসে (IndexedDB) সুরক্ষিত। সাথে ডার্ক মোড, ৪-সংখ্যার পিন লক ও iPhone/Web PWA।",
+        "ট্যুরে গেলে সমান, শতাংশ, অনুপাত বা কাস্টম ৫ পদ্ধতিতে ভাগ, চেকলিস্ট, রসিদ ছবি এবং সার্ভার ছাড়াই QR কোড শেয়ার।",
     },
   ];
 
@@ -86,25 +88,25 @@ export function LandingPage() {
     {
       step: "১",
       title: "APK ফাইল ডাউনলোড করুন",
-      text: "উপরের “Android APK ডাউনলোড করুন” বাটনে ট্যাপ করে সরাসরি ফোনে নামিয়ে নিন।",
+      text: `উপরে “Android APK ডাউনলোড করুন” বাটনে ট্যাপ করে ফোনে নিরাপদে ফাইলটি নামিয়ে নিন (${APK_SIZE_LABEL})।`,
     },
     {
       step: "২",
-      title: "অ্যাপটি ইনস্টল করুন",
-      text: "ডাউনলোড করা ফাইলে ট্যাপ করুন এবং প্রয়োজন হলে “Allow from this source” অনুমতি দিন।",
+      title: "অজানা উৎস অনুমতি দিন",
+      text: "ডাউনলোড করা ফাইলটি ট্যাপ করে খুলুন এবং ব্রাউজার চাইলে “Allow from this source” অনুমতি দিন।",
     },
     {
       step: "৩",
-      title: "অফলাইনে হিসাব শুরু করুন",
-      text: "অ্যাকাউন্ট বা ইন্টারনেট ছাড়াই বাংলা ফন্ট ও নেটিভ শেয়ার সুবিধাসহ হিসাব রাখুন।",
+      title: "প্রতিদিন ও ট্যুরে ব্যবহার করুন",
+      text: "ইনস্টল হতেই অ্যাপের নেভিগেশনে পেয়ে যাবেন দৈনিক পকেট, ভাঙানোর খাতা, ধার-বাজেট এবং বন্ধুদের ট্যুর হিসাব!",
     },
   ];
 
   const previewTabs: ReadonlyArray<{ id: PreviewTab; label: string }> = [
-    { id: "summary", label: "হিসাব ও খরচ" },
-    { id: "settle", label: "মীমাংসা ও রিপোর্ট" },
-    { id: "checklist", label: "চেকলিস্ট" },
-    { id: "share", label: "QR ও রসিদ" },
+    { id: "wallet", label: "পকেট ও ওয়ালেট" },
+    { id: "breakdown", label: "টাকা ভাঙানো" },
+    { id: "planner", label: "ধার-দেনা ও বিল" },
+    { id: "trip", label: "ট্যুর মীমাংসা" },
   ];
 
   return (
@@ -112,15 +114,13 @@ export function LandingPage() {
       <header className="border-b border-[var(--border)]/70 bg-[var(--card)]/85 backdrop-blur-md sticky top-0 z-30">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3.5 sm:px-8">
           <Link to="/" className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm">
-              <Wallet className="h-5 w-5" />
-            </div>
+            <ZubroLogo className="h-10 w-10 shrink-0 rounded-2xl shadow-sm" />
             <div className="min-w-0">
               <span className="block text-lg font-bold leading-tight text-[var(--foreground)] truncate">
-                ভ্রমণ খাতা
+                {APP_NAME}
               </span>
               <span className="block text-xs text-[var(--muted-foreground)] truncate">
-                ওপেন সোর্স অফলাইন অ্যাপ
+                {APP_SUBTITLE}
               </span>
             </div>
           </Link>
@@ -155,17 +155,17 @@ export function LandingPage() {
                 </Badge>
                 <Badge variant="outline" className="px-3 py-1">
                   <ShieldCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
-                  সার্ভার বা ডেটাবেস ছাড়াই অফলাইন
+                  সার্ভার বা ডেটাবেস ছাড়াই অন-ডিভাইস অ্যাপ
                 </Badge>
               </div>
 
               <h1 className="text-4xl font-bold tracking-tight text-[var(--foreground)] sm:text-5xl lg:text-6xl leading-[1.15]">
-                ভ্রমণ খাতা
+                {APP_NAME}
               </h1>
 
               <p className="max-w-xl text-lg text-[var(--muted-foreground)] sm:text-xl leading-relaxed">
-                বন্ধুদের ভ্রমণের খরচ, জমার হিসাব আর কে কাকে কত দেবে—সব রাখুন আপনার নিজের
-                ফোনেই, সম্পূর্ণ অফলাইনে।
+                প্রতিদিনের পকেটে মোট কত টাকা আছে, কত ভাঙলেন ও ঠিক কোন কাজের জন্য ভাঙলেন—সাথে
+                বন্ধুদের ট্যুরের খরচ ও অটো মীমাংসা। এক অ্যাপে সব হিসাব।
               </p>
 
               <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center pt-1">
@@ -198,30 +198,29 @@ export function LandingPage() {
                   সংস্করণ v{toBanglaVersion(APP_VERSION)} · {APK_SIZE_LABEL}
                 </span>
                 <span>· Android 7.0+ ও iOS/Web PWA</span>
-                <span>· কোনো অ্যাকাউন্ট বা লগইন লাগে না</span>
+                <span>· পিন লক ও ডার্ক মোড</span>
               </div>
             </div>
 
-            {/* Interactive App Preview Mockup */}
+            {/* Interactive Phone Mockup */}
             <div className="lg:col-span-6">
               <Card className="overflow-hidden border-[var(--border)] bg-[var(--card)] p-5 sm:p-7 space-y-4">
                 <div className="flex items-center justify-between border-b border-[var(--border)]/70 pb-4">
                   <div>
                     <span className="text-xs font-semibold text-[var(--primary)]">
-                      অ্যান্ড্রয়েড ও PWA প্রিভিউ · ডিভাইসে সংরক্ষিত
+                      নেটিভ অ্যাপ ইন্টারফেস · সম্পূর্ণ অফলাইন
                     </span>
-                    <h2 className="mt-0.5 text-xl font-bold">কক্সবাজার ট্রিপ</h2>
-                    <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
-                      <MapPin className="h-3.5 w-3.5 text-[var(--primary)]" />
-                      কক্সবাজার ও ইনানী · ৪ বন্ধু
+                    <h2 className="mt-0.5 text-xl font-bold">আমার পকেট ও ট্যুর</h2>
+                    <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                      ক্যাশ + বিকাশ + নগদ + ব্যাংক · ভ্রমণ খাতা
                     </p>
                   </div>
                   <div className="rounded-2xl bg-[var(--secondary)] px-3.5 py-2 text-right">
                     <span className="block text-[11px] text-[var(--muted-foreground)]">
-                      মোট খরচ
+                      সব মিলিয়ে হাতে আছে
                     </span>
-                    <span className="text-lg font-bold text-[var(--foreground)] tabular-nums-bn">
-                      {formatTaka(19800)}
+                    <span className="text-lg font-bold text-[var(--primary)] tabular-nums-bn">
+                      {formatTaka(45323)}
                     </span>
                   </div>
                 </div>
@@ -243,101 +242,92 @@ export function LandingPage() {
                   ))}
                 </div>
 
-                {previewTab === "summary" && (
-                  <>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="rounded-2xl bg-[var(--secondary)]/70 p-3.5">
-                        <span className="text-xs text-[var(--muted-foreground)]">বন্ধুদের জমা</span>
-                        <p className="mt-1 text-lg font-bold tabular-nums-bn">
-                          {formatTaka(15000)}
-                        </p>
+                {previewTab === "wallet" && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="rounded-2xl bg-[var(--secondary)]/70 p-3">
+                        <span className="text-[11px] text-[var(--muted-foreground)]">মানিব্যাগ</span>
+                        <p className="text-sm font-bold tabular-nums-bn">{formatTaka(4230)}</p>
                       </div>
-                      <div className="rounded-2xl bg-[var(--positive-bg)] p-3.5">
-                        <span className="text-xs text-[var(--positive)]">হাতে আছে</span>
-                        <p className="mt-1 text-lg font-bold text-[var(--positive)] tabular-nums-bn">
-                          {formatTaka(600)}
-                        </p>
+                      <div className="rounded-2xl bg-[var(--secondary)]/70 p-3">
+                        <span className="text-[11px] text-[var(--muted-foreground)]">বিকাশ</span>
+                        <p className="text-sm font-bold tabular-nums-bn">{formatTaka(13093)}</p>
                       </div>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between rounded-2xl border border-[var(--border)]/80 bg-[var(--background)]/60 px-4 py-3">
-                        <div>
-                          <p className="text-sm font-semibold">দুপুরের সামুদ্রিক খাবার</p>
-                          <p className="text-xs text-[var(--muted-foreground)]">
-                            পৌষী রেস্তোরাঁ · রাহিম দিয়েছে · ৪ জনে ভাগ · রসিদ যুক্ত
-                          </p>
-                        </div>
-                        <span className="font-bold tabular-nums-bn">{formatTaka(2400)}</span>
-                      </div>
-                      <div className="flex items-center justify-between rounded-2xl border border-[var(--border)]/80 bg-[var(--background)]/60 px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <Mic className="h-4 w-4 text-[var(--primary)] shrink-0" />
-                          <p className="text-xs text-[var(--muted-foreground)]">
-                            ভয়েস বা এক লাইন: “রিসোর্ট রুম ৮০০০ ফান্ড”
-                          </p>
-                        </div>
-                        <Badge variant="outline">৫ ধরনের ভাগ</Badge>
+                      <div className="rounded-2xl bg-[var(--secondary)]/70 p-3">
+                        <span className="text-[11px] text-[var(--muted-foreground)]">ব্যাংক</span>
+                        <p className="text-sm font-bold tabular-nums-bn">{formatTaka(28000)}</p>
                       </div>
                     </div>
-                  </>
+                    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)]/80 bg-[var(--background)]/60 px-4 py-3 text-sm">
+                      <span className="inline-flex items-center gap-2 font-semibold">
+                        <ArrowDownLeft className="h-4 w-4 text-[var(--positive)]" />
+                        বেতন / প্রজেক্ট জমা (ব্যাংক)
+                      </span>
+                      <span className="font-bold text-[var(--positive)] tabular-nums-bn">
+                        +{formatTaka(22000)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)]/80 bg-[var(--background)]/60 px-4 py-3 text-sm">
+                      <span className="inline-flex items-center gap-2 font-semibold">
+                        <ArrowUpRight className="h-4 w-4 text-[var(--negative)]" />
+                        মাছ ও কাঁচাবাজার (মানিব্যাগ)
+                      </span>
+                      <span className="font-bold tabular-nums-bn">-{formatTaka(1650)}</span>
+                    </div>
+                  </div>
                 )}
 
-                {previewTab === "settle" && (
+                {previewTab === "breakdown" && (
                   <div className="space-y-2.5">
-                    <div className="flex items-center justify-between rounded-2xl border border-emerald-200/80 bg-[var(--positive-bg)]/60 px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 text-[var(--positive)] shrink-0" />
-                        <p className="text-sm font-semibold">সাকিব → রাহিম</p>
+                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)]/70 p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-sm">বিকাশ থেকে ৫,০০০ টাকা ভাঙলাম</span>
+                        <Badge variant="positive">বাকি ট্র্যাকিং</Badge>
                       </div>
+                      <p className="text-xs text-[var(--muted-foreground)] tabular-nums-bn">
+                        ক্যাশ-আউট চার্জ: ৳৯৩ · খরচ হয়েছে: ৳১,৯৭০ ·{" "}
+                        <strong className="text-[var(--positive)]">হাতে বাকি: ৳৩,০৩০</strong>
+                      </p>
+                      <div className="h-2 w-full rounded-full bg-[var(--secondary)] overflow-hidden">
+                        <div className="h-full w-[39%] rounded-full bg-[var(--primary)]" />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between rounded-2xl bg-[var(--secondary)]/60 px-4 py-2.5 text-xs">
+                      <span>কাজের বিবরণ: বাজার, রিকশা ও মেট্রো</span>
+                      <span className="font-bold">৳১,৯৭০ গেছে</span>
+                    </div>
+                  </div>
+                )}
+
+                {previewTab === "planner" && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between rounded-2xl border border-emerald-200/80 bg-[var(--positive-bg)]/60 px-4 py-3 text-sm">
+                      <span className="font-semibold">রাফি → আপনার কাছে পাওনা বাকি</span>
+                      <span className="font-bold text-[var(--positive)] tabular-nums-bn">
+                        +{formatTaka(1000)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 px-4 py-3 text-sm">
+                      <span className="font-semibold">ওয়াইফাই ও মোবাইল বিল · মাসিক</span>
+                      <Badge variant="outline">১ ক্লিকে পরিশোধ</Badge>
+                    </div>
+                  </div>
+                )}
+
+                {previewTab === "trip" && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 px-4 py-3 text-sm">
+                      <span className="font-semibold">কক্সবাজার ট্রিপ · সাকিব → রহিম</span>
                       <span className="font-bold text-[var(--positive)] tabular-nums-bn">
                         {formatTaka(1500)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <BarChart3 className="h-4 w-4 text-[var(--primary)] shrink-0" />
-                        <p className="text-sm font-semibold">খাত ও স্থান অনুযায়ী চার্ট + CSV</p>
-                      </div>
-                      <Badge variant="positive">০ গরমিল ✓</Badge>
-                    </div>
-                  </div>
-                )}
-
-                {previewTab === "checklist" && (
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between rounded-2xl bg-[var(--secondary)]/65 px-4 py-3 text-sm">
-                      <span className="font-medium line-through text-[var(--muted-foreground)]">
-                        ✓ বাসের রিটার্ন টিকিট নিশ্চিত করা
+                    <div className="flex items-center justify-between rounded-2xl bg-[var(--secondary)]/65 px-4 py-3 text-xs">
+                      <span className="inline-flex items-center gap-2 font-semibold">
+                        <QrCode className="h-4 w-4 text-[var(--primary)]" />
+                        সার্ভার ছাড়া QR লিংক ও PNG রিপোর্ট
                       </span>
-                      <Badge variant="outline">বুকিং</Badge>
-                    </div>
-                    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 px-4 py-3 text-sm">
-                      <span className="font-medium">□ পাওয়ার ব্যাংক, সানস্ক্রিন ও এনআইডি</span>
-                      <Badge variant="outline">প্যাকিং</Badge>
-                    </div>
-                  </div>
-                )}
-
-                {previewTab === "share" && (
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 px-4 py-3">
-                      <div className="flex items-center gap-2.5">
-                        <QrCode className="h-5 w-5 text-[var(--primary)] shrink-0" />
-                        <div>
-                          <p className="text-sm font-semibold">QR কোড ও রিড-অনলি লিংক</p>
-                          <p className="text-xs text-[var(--muted-foreground)]">
-                            বন্ধুরা লগইন ছাড়াই দেখে নিজের অ্যাপে সেভ করতে পারবে
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between rounded-2xl bg-[var(--secondary)]/65 px-4 py-3 text-xs font-semibold">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Coins className="h-4 w-4 text-[var(--primary)]" />
-                        PNG রিপোর্ট, WhatsApp তাগাদা ও ৪-সংখ্যার পিন লক
-                      </span>
-                      <FileSpreadsheet className="h-4 w-4 text-[var(--primary)]" />
+                      <Badge variant="positive">ট্যুর মোড</Badge>
                     </div>
                   </div>
                 )}
@@ -346,14 +336,14 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Features Section */}
+        {/* Features Grid */}
         <section className="mx-auto max-w-[1440px] px-4 py-8 sm:px-8 sm:py-12">
           <div className="mb-8 space-y-2">
-            <span className="text-xs font-bold text-[var(--primary)]">ফিচারসমূহ</span>
-            <h2 className="text-2xl font-bold sm:text-3xl">অ্যাপে কী কী সুবিধা পাবেন</h2>
+            <span className="text-xs font-bold text-[var(--primary)]">অ্যাপের ফিচারসমূহ</span>
+            <h2 className="text-2xl font-bold sm:text-3xl">প্রতিদিনের হিসাব ও ট্যুরের পূর্ণ সমাধান</h2>
             <p className="text-sm text-[var(--muted-foreground)] sm:text-base max-w-2xl">
-              ট্রিপ চলাকালীন মোবাইল থেকে ভয়েস বা ছবি যুক্ত করে খরচ লেখা থেকে শুরু করে ভ্রমণ
-              শেষে সবার পাওনা-দেনা মীমাংসা পর্যন্ত সবকিছু এক অ্যাপে।
+              ট্যুর না থাকলেও প্রতিদিন নিজের পকেট, বিকাশ/নগদ ক্যাশ-আউট, ধার-দেনা ও বাজেটের হিসাব রাখুন
+              সবচেয়ে সহজ বাংলা ইন্টারফেসে।
             </p>
           </div>
 
@@ -366,9 +356,7 @@ export function LandingPage() {
                     <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--primary)]/12 text-[var(--primary)]">
                       <Icon className="h-5 w-5" />
                     </div>
-                    <h3 className="mt-4 text-lg font-bold text-[var(--foreground)]">
-                      {feat.title}
-                    </h3>
+                    <h3 className="mt-4 text-lg font-bold text-[var(--foreground)]">{feat.title}</h3>
                     <p className="mt-2 text-sm leading-relaxed text-[var(--muted-foreground)]">
                       {feat.description}
                     </p>
@@ -379,14 +367,14 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* How to Install & Privacy */}
+        {/* APK Installation & Privacy */}
         <section className="mx-auto max-w-[1440px] px-4 py-8 sm:px-8 sm:py-12">
           <Card className="p-6 sm:p-8">
             <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-7 space-y-5">
                 <div>
                   <span className="text-xs font-bold text-[var(--primary)]">
-                    অ্যান্ড্রয়েড ও অফলাইন গাইড
+                    ইনস্টলেশন ও ব্যবহার নির্দেশিকা
                   </span>
                   <h2 className="mt-1 text-2xl font-bold">APK ইনস্টল করার ৩টি সহজ ধাপ</h2>
                 </div>
@@ -412,12 +400,11 @@ export function LandingPage() {
               <div className="lg:col-span-5 rounded-3xl border border-[var(--border)] bg-[var(--secondary)]/65 p-6 space-y-4">
                 <div className="flex items-center gap-2.5">
                   <HardDrive className="h-5 w-5 text-[var(--primary)]" />
-                  <h3 className="font-bold text-base">সম্পূর্ণ নিজস্ব ডিভাইস ডেটা ও ওপেন সোর্স</h3>
+                  <h3 className="font-bold text-base">সম্পূর্ণ নিজস্ব ডিভাইসে ডেটা ও প্রাইভেসি</h3>
                 </div>
                 <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-                  কোনো ক্লাউড সার্ভার বা তৃতীয় পক্ষের ডেটাবেস নেই। সব ডেটা ও রসিদের ছবি আপনার
-                  ডিভাইসে (IndexedDB + LocalStorage) জমা থাকে। iPhone ব্যবহারকারীরা Safari থেকে
-                  PWA হিসেবে হোম স্ক্রিনে যোগ করে অফলাইনে চালাতে পারবেন।
+                  আপনার ওয়ালেট ব্যালেন্স, টাকা ভাঙানোর হিসাব, ধার-দেনা বা রসিদের ছবি কোনো ক্লাউড
+                  সার্ভারে যায় না। ৪-সংখ্যার পিন লক এবং ১-ক্লিকে JSON ব্যাকআপ সুবিধা রয়েছে।
                 </p>
                 <div className="flex flex-wrap gap-2.5">
                   <Button asChild size="sm">
@@ -428,7 +415,9 @@ export function LandingPage() {
                   </Button>
                   <Button asChild size="sm" variant="outline">
                     <a href={GITHUB_REPO_URL} target="_blank" rel="noreferrer">
-                      <Code2 className="h-4 w-4" />
+                      <Lock className="h-3.5 w-3.5" />
+                      <PiggyBank className="h-3.5 w-3.5" />
+                      <Camera className="h-3.5 w-3.5" />
                       GitHub রিপোজিটরি
                     </a>
                   </Button>
@@ -440,7 +429,7 @@ export function LandingPage() {
       </main>
 
       <footer className="border-t border-[var(--border)]/70 py-6 text-center text-xs text-[var(--muted-foreground)]">
-        ভ্রমণ খাতা · MIT ওপেন সোর্স অ্যাপ · সংস্করণ v{toBanglaVersion(APP_VERSION)} ·{" "}
+        {APP_NAME} · MIT ওপেন সোর্স অ্যাপ · সংস্করণ v{toBanglaVersion(APP_VERSION)} ·{" "}
         <a
           href={GITHUB_REPO_URL}
           target="_blank"

@@ -10,6 +10,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { ThemeToggleButton } from "@/components/ThemeToggleButton";
+import { ZubroLogo } from "@/components/ZubroLogo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +20,7 @@ import { computeTripLedger, FUND_DISPLAY_NAME } from "@/lib/balances";
 import { getCategoryMeta } from "@/lib/categories";
 import { dataService } from "@/lib/data-service";
 import { formatBanglaDate, formatBanglaDateRange, formatTaka, toBanglaNumber } from "@/lib/format";
+import { queryClient } from "@/lib/query-client";
 import { decodeShareSnapshot } from "@/lib/share-snapshot";
 
 export function ShareViewPage() {
@@ -31,7 +33,7 @@ export function ShareViewPage() {
   const summary = useMemo(() => (token ? decodeShareSnapshot(token) : null), [token]);
 
   useDocumentTitle(
-    summary ? `${summary.trip.title} — শেয়ার করা হিসাব | ভ্রমণ খাতা` : "ভ্রমণ খাতা — হিসাব"
+    summary ? `${summary.trip.title} — শেয়ার করা হিসাব | Zubro Cost` : "Zubro Cost — শেয়ার হিসাব"
   );
 
   const ledger = useMemo(() => {
@@ -50,8 +52,11 @@ export function ShareViewPage() {
     setImporting(true);
     try {
       const trip = await dataService.importPublicSummary(summary);
+      await queryClient.invalidateQueries({ queryKey: ["trips"] });
+      await queryClient.invalidateQueries({ queryKey: ["all-trip-expenses"] });
+      await queryClient.invalidateQueries({ queryKey: ["trip-bundle", trip.id] });
       showToast(`“${trip.title}” আপনার ডিভাইসে সেভ হয়েছে ✓`);
-      navigate(`/dashboard?trip=${trip.id}`);
+      navigate(`/dashboard?view=trips&trip=${trip.id}`);
     } finally {
       setImporting(false);
     }
@@ -85,13 +90,11 @@ export function ShareViewPage() {
       <header className="sticky top-0 z-30 border-b border-[var(--border)]/80 bg-[var(--card)]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <Link to="/" className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)]">
-              <Wallet className="h-4 w-4" />
-            </div>
+            <ZubroLogo className="h-9 w-9 shrink-0 rounded-xl shadow-sm" />
             <div className="min-w-0">
-              <span className="block font-bold text-base leading-tight truncate">ভ্রমণ খাতা</span>
+              <span className="block font-bold text-base leading-tight truncate">Zubro Cost</span>
               <span className="block text-[11px] text-[var(--muted-foreground)]">
-                রিড-অনলি শেয়ার রিপোর্ট
+                ভ্রমণ রিড-অনলি রিপোর্ট
               </span>
             </div>
           </Link>

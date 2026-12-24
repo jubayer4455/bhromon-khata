@@ -1,5 +1,6 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { parseQuickExpenseText } from "./quick-parse";
+import { parseQuickExpenseText, parseQuickPersonalText } from "./quick-parse";
 
 describe("parseQuickExpenseText", () => {
   const friends = [
@@ -29,5 +30,23 @@ describe("parseQuickExpenseText", () => {
     expect(res.category).toBe("hotel");
     expect(res.paidBy).toBe("fund");
     expect(res.title).toBe("রিসোর্ট বুকিং");
+  });
+
+  it("parses quick personal expense/income text with wallet & Bangla digits", () => {
+    const wallets = [
+      { id: "w-cash", name: "মানিব্যাগ (ক্যাশ)", type: "cash" as const },
+      { id: "w-bkash", name: "বিকাশ", type: "bkash" as const },
+      { id: "w-nagad", name: "নগদ", type: "nagad" as const },
+    ];
+    const p1 = parseQuickPersonalText("কাঁচাবাজার মাছ ও সবজি ৬৫০ বিকাশ", wallets);
+    expect(p1.amount).toBe(650);
+    expect(p1.category).toBe("groceries");
+    expect(p1.walletId).toBe("w-bkash");
+    expect(p1.kind).toBe("expense");
+
+    const p2 = parseQuickPersonalText("মাসিক বেতন ১৫০০০ আয়", wallets);
+    expect(p2.amount).toBe(15000);
+    expect(p2.kind).toBe("income");
+    expect(p2.category).toBe("salary");
   });
 });

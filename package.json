@@ -1,7 +1,7 @@
 {
   "name": "bhromon-khata",
-  "version": "1.1.0",
-  "description": "ভ্রমণ খাতা (TripMate) — ওপেন সোর্স, ১০০% অফলাইন ও অন-ডিভাইস বাংলা ভ্রমণ খরচ হিসাব অ্যাপ",
+  "version": "2.0.0",
+  "description": "Zubro Cost — ১০০% অফলাইন ও অন-ডিভাইস দৈনিক পকেট, টাকা ভাঙানো ও ভ্রমণ হিসাব অ্যাপ",
   "homepage": "https://bhromon-khata.vercel.app",
   "repository": {
     "type": "git",
@@ -14,7 +14,7 @@
     "build:android": "tsc --noEmit && vite build --mode android",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --pool=forks"
   },
   "keywords": [
     "bhromon-khata",

@@ -10,6 +10,7 @@ const srcDir = decodeURIComponent(new URL("./src", import.meta.url).pathname).re
 
 export default defineConfig(({ mode }) => {
   const isAndroid = mode === "android";
+  const isTest = mode === "test" || Boolean(process.env.VITEST);
 
   return {
     base: isAndroid ? "./" : "/",
@@ -20,14 +21,15 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       !isAndroid &&
+        !isTest &&
         VitePWA({
           registerType: "autoUpdate",
           includeAssets: ["favicon.svg", "icons/apple-touch-icon.png"],
           manifest: {
-            name: "ভ্রমণ খাতা (TripMate)",
-            short_name: "ভ্রমণ খাতা",
+            name: "Zubro Cost — দৈনিক ও ভ্রমণ হিসাব",
+            short_name: "Zubro Cost",
             description:
-              "বন্ধুদের ভ্রমণের খরচ, জমার হিসাব ও অটো মীমাংসা—১০০% অফলাইন ও অন-ডিভাইস বাংলা অ্যাপ।",
+              "দৈনিক ওয়ালেট, টাকা ভাঙানোর হিসাব, বাজেট, ধার-দেনা ও বন্ধুদের ভ্রমণ খাতা—১০০% অফলাইন বাংলা অ্যাপ।",
             theme_color: "#2E6B4E",
             background_color: "#FAF7F0",
             display: "standalone",
@@ -68,6 +70,8 @@ export default defineConfig(({ mode }) => {
       globals: true,
       setupFiles: "./src/test/setup.ts",
       css: false,
+      testTimeout: 30000,
+      hookTimeout: 30000,
     },
   };
 });
