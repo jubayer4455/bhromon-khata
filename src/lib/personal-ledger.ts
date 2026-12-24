@@ -1,6 +1,7 @@
 import { getPersonalCategoryMeta } from "@/lib/personal-categories";
 import { formatBanglaDate, formatTaka, todayIsoDate } from "@/lib/format";
 import type {
+  CustomCategory,
   MoneyBreakdownBatch,
   PersonalBudget,
   PersonalCategory,
@@ -42,6 +43,7 @@ export interface PersonalSummary {
   totalBalance: number;
   monthIncome: number;
   monthExpense: number;
+  monthFees: number;
   monthNet: number;
   todayExpense: number;
   todayIncome: number;
@@ -61,7 +63,8 @@ export function computePersonalSummary(
   wallets: PersonalWallet[],
   transactions: PersonalTransaction[],
   monthPrefix: string = getCurrentMonthPrefix(),
-  today: string = todayIsoDate()
+  today: string = todayIsoDate(),
+  customCategories: CustomCategory[] = []
 ): PersonalSummary {
   const balanceMap = new Map<string, number>();
   const monthInflowMap = new Map<string, number>();
@@ -75,6 +78,7 @@ export function computePersonalSummary(
 
   let monthIncome = 0;
   let monthExpense = 0;
+  let monthFees = 0;
   let todayExpense = 0;
   let todayIncome = 0;
   const catMap = new Map<PersonalCategory, number>();
@@ -97,6 +101,7 @@ export function computePersonalSummary(
       balanceMap.set(tx.wallet_id, (balanceMap.get(tx.wallet_id) ?? 0) - totalOut);
       if (inMonth) {
         monthExpense += totalOut;
+        monthFees += fee;
         monthOutflowMap.set(tx.wallet_id, (monthOutflowMap.get(tx.wallet_id) ?? 0) + totalOut);
         catMap.set(tx.category, (catMap.get(tx.category) ?? 0) + totalOut);
       }
@@ -110,6 +115,7 @@ export function computePersonalSummary(
       if (inMonth) {
         if (fee > 0) {
           monthExpense += fee;
+          monthFees += fee;
           catMap.set("cashout", (catMap.get("cashout") ?? 0) + fee);
         }
         monthOutflowMap.set(tx.wallet_id, (monthOutflowMap.get(tx.wallet_id) ?? 0) + outTotal);
@@ -133,7 +139,7 @@ export function computePersonalSummary(
 
   const categoryTotals = Array.from(catMap.entries())
     .map(([category, amount]) => {
-      const meta = getPersonalCategoryMeta(category);
+      const meta = getPersonalCategoryMeta(category, customCategories);
       return {
         category,
         label: meta.label,
@@ -149,6 +155,7 @@ export function computePersonalSummary(
     totalBalance,
     monthIncome: Math.round(monthIncome * 100) / 100,
     monthExpense: Math.round(monthExpense * 100) / 100,
+    monthFees: Math.round(monthFees * 100) / 100,
     monthNet: Math.round((monthIncome - monthExpense) * 100) / 100,
     todayExpense: Math.round(todayExpense * 100) / 100,
     todayIncome: Math.round(todayIncome * 100) / 100,
@@ -224,7 +231,8 @@ export function computeBudgetStatuses(
   budgets: PersonalBudget[],
   transactions: PersonalTransaction[],
   monthPrefix: string = getCurrentMonthPrefix(),
-  daysElapsedInMonth?: number
+  daysElapsedInMonth?: number,
+  customCategories: CustomCategory[] = []
 ): BudgetStatus[] {
   const now = new Date();
   const [yrStr, moStr] = monthPrefix.split("-");
@@ -274,7 +282,7 @@ export function computeBudgetStatuses(
     const label =
       budget.category === "all"
         ? "মোট মাসিক বাজেট"
-        : getPersonalCategoryMeta(budget.category).label;
+        : getPersonalCategoryMeta(budget.category, customCategories).label;
 
     return {
       budget,
@@ -379,6 +387,7 @@ export function computeMonthlyCalendar(
 export interface AllTimeAnalytics {
   totalPersonalIncome: number;
   totalPersonalExpense: number;
+  totalPersonalFees: number;
   totalTripsCount: number;
   totalTripExpenses: number;
   combinedExpense: number;
@@ -391,14 +400,18 @@ export function computeAllTimeAnalytics(
 ): AllTimeAnalytics {
   let totalPersonalIncome = 0;
   let totalPersonalExpense = 0;
+  let totalPersonalFees = 0;
 
   for (const tx of personalTxs) {
+    const fee = Number(tx.fee_amount) || 0;
     if (tx.kind === "income") {
       totalPersonalIncome += Number(tx.amount) || 0;
     } else if (tx.kind === "expense") {
-      totalPersonalExpense += (Number(tx.amount) || 0) + (Number(tx.fee_amount) || 0);
-    } else if (tx.kind === "transfer" && tx.fee_amount > 0) {
-      totalPersonalExpense += Number(tx.fee_amount) || 0;
+      totalPersonalExpense += (Number(tx.amount) || 0) + fee;
+      totalPersonalFees += fee;
+    } else if (tx.kind === "transfer" && fee > 0) {
+      totalPersonalExpense += fee;
+      totalPersonalFees += fee;
     }
   }
 
@@ -407,8 +420,102 @@ export function computeAllTimeAnalytics(
   return {
     totalPersonalIncome: Math.round(totalPersonalIncome),
     totalPersonalExpense: Math.round(totalPersonalExpense),
+    totalPersonalFees: Math.round(totalPersonalFees),
     totalTripsCount: trips.length,
     totalTripExpenses: Math.round(totalTripExpenses),
     combinedExpense: Math.round(totalPersonalExpense + totalTripExpenses),
+  };
+}
+
+export interface MonthlyTrendPoint {
+  monthPrefix: string;
+  label: string;
+  income: number;
+  expense: number;
+  fees: number;
+  savings: number;
+}
+
+export function computeSixMonthTrend(
+  transactions: PersonalTransaction[],
+  endMonthPrefix: string = getCurrentMonthPrefix(),
+  monthsCount = 6
+): MonthlyTrendPoint[] {
+  const [yStr, mStr] = endMonthPrefix.split("-");
+  const baseYear = Number(yStr) || new Date().getFullYear();
+  const baseMonth = Number(mStr) || new Date().getMonth() + 1;
+  const points: MonthlyTrendPoint[] = [];
+
+  for (let i = monthsCount - 1; i >= 0; i--) {
+    const dt = new Date(baseYear, baseMonth - 1 - i, 1);
+    const prefix = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+    const label = new Intl.DateTimeFormat("bn-BD", { month: "short" }).format(dt);
+    let income = 0;
+    let expense = 0;
+    let fees = 0;
+    for (const tx of transactions) {
+      if (!tx.occurred_on.startsWith(prefix)) continue;
+      const amt = Number(tx.amount) || 0;
+      const fee = Number(tx.fee_amount) || 0;
+      if (tx.kind === "income") {
+        income += amt;
+      } else if (tx.kind === "expense") {
+        expense += amt + fee;
+        fees += fee;
+      } else if (tx.kind === "transfer" && fee > 0) {
+        expense += fee;
+        fees += fee;
+      }
+    }
+    const rIn = Math.round(income);
+    const rOut = Math.round(expense);
+    points.push({
+      monthPrefix: prefix,
+      label,
+      income: rIn,
+      expense: rOut,
+      fees: Math.round(fees),
+      savings: rIn - rOut,
+    });
+  }
+  return points;
+}
+
+export interface MonthForecast {
+  daysElapsed: number;
+  daysInMonth: number;
+  dailyAvgExpense: number;
+  projectedMonthExpense: number;
+  savingsRatePct: number;
+}
+
+export function computeMonthForecast(
+  summary: Pick<PersonalSummary, "monthIncome" | "monthExpense">,
+  monthPrefix: string = getCurrentMonthPrefix(),
+  todayIso: string = todayIsoDate()
+): MonthForecast {
+  const [yStr, mStr] = monthPrefix.split("-");
+  const yr = Number(yStr) || new Date().getFullYear();
+  const mo = Number(mStr) || new Date().getMonth() + 1;
+  const daysInMonth = new Date(yr, mo, 0).getDate();
+  const currentPrefix = todayIso.slice(0, 7);
+  const daysElapsed =
+    monthPrefix === currentPrefix
+      ? Math.max(1, Math.min(daysInMonth, Number(todayIso.slice(8, 10)) || 1))
+      : daysInMonth;
+
+  const dailyAvgExpense = Math.round(summary.monthExpense / daysElapsed);
+  const projectedMonthExpense = Math.round(dailyAvgExpense * daysInMonth);
+  const savingsRatePct =
+    summary.monthIncome > 0
+      ? Math.round(((summary.monthIncome - summary.monthExpense) / summary.monthIncome) * 100)
+      : 0;
+
+  return {
+    daysElapsed,
+    daysInMonth,
+    dailyAvgExpense,
+    projectedMonthExpense,
+    savingsRatePct,
   };
 }

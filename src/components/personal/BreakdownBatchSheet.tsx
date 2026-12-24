@@ -5,6 +5,7 @@ import {
   Banknote,
   CheckCircle2,
   Loader2,
+  Pencil,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -78,11 +79,17 @@ export function BreakdownBatchSheet({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const [editingMode, setEditingMode] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    if (!open || inspectingSummary) return;
+    if (!open) {
+      setEditingMode(false);
+      return;
+    }
+    if (inspectingSummary) return;
+    setEditingMode(false);
     setError(null);
     setMode(bkashDefault ? "cashout" : "note");
     setTitle("");
@@ -93,6 +100,21 @@ export function BreakdownBatchSheet({
     setCreatedOn(todayIsoDate());
     setNote("");
   }, [open, inspectingSummary, cashDefault, bkashDefault]);
+
+  const startEditingBatch = () => {
+    if (!inspectingSummary) return;
+    const b = inspectingSummary.batch;
+    setError(null);
+    setMode(b.source_wallet_id ? "cashout" : "note");
+    setTitle(b.title);
+    setSourceWalletId(b.source_wallet_id ?? "");
+    setTargetWalletId(b.target_wallet_id);
+    setInitialAmount(String(b.initial_amount));
+    setFeeAmount(b.fee_amount > 0 ? String(b.fee_amount) : "");
+    setCreatedOn(b.created_on);
+    setNote(b.note ?? "");
+    setEditingMode(true);
+  };
 
   const applyStandardFee = () => {
     const parsed = parsePositiveAmount(initialAmount);
@@ -122,18 +144,34 @@ export function BreakdownBatchSheet({
 
     setSubmitting(true);
     try {
-      await dataService.createBreakdownBatch({
-        title: title.trim(),
-        source_wallet_id: activeSource,
-        target_wallet_id: targetWalletId,
-        initial_amount: parsedAmt,
-        fee_amount: parsedFee,
-        created_on: createdOn || todayIsoDate(),
-        note: note.trim() || null,
-      });
-      await onChanged();
-      showToast("নতুন টাকা ভাঙানোর ফান্ড চালু হয়েছে ✓");
-      onOpenChange(false);
+      if (editingMode && inspectingSummary) {
+        await dataService.updateBreakdownBatch(inspectingSummary.batch.id, {
+          title: title.trim(),
+          source_wallet_id: activeSource,
+          target_wallet_id: targetWalletId,
+          initial_amount: parsedAmt,
+          fee_amount: parsedFee,
+          created_on: createdOn || todayIsoDate(),
+          note: note.trim() || null,
+        });
+        await onChanged();
+        showToast("ভাঙানো ফান্ড আপডেট হয়েছে ✓");
+        setEditingMode(false);
+        onOpenChange(false);
+      } else {
+        await dataService.createBreakdownBatch({
+          title: title.trim(),
+          source_wallet_id: activeSource,
+          target_wallet_id: targetWalletId,
+          initial_amount: parsedAmt,
+          fee_amount: parsedFee,
+          created_on: createdOn || todayIsoDate(),
+          note: note.trim() || null,
+        });
+        await onChanged();
+        showToast("নতুন টাকা ভাঙানোর ফান্ড চালু হয়েছে ✓");
+        onOpenChange(false);
+      }
     } catch (e2) {
       setError(e2 instanceof Error ? e2.message : "সংরক্ষণ করা যায়নি।");
     } finally {
@@ -167,7 +205,7 @@ export function BreakdownBatchSheet({
     }
   };
 
-  if (inspectingSummary) {
+  if (inspectingSummary && !editingMode) {
     const { batch, sourceWalletName, targetWalletName, spentTotal, remaining, usedPercent, linkedExpenses } =
       inspectingSummary;
     return (
@@ -285,16 +323,27 @@ export function BreakdownBatchSheet({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]/60">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setConfirmDeleteOpen(true)}
-                className="text-[var(--negative)] hover:bg-[var(--negative-bg)]"
-              >
-                <Trash2 className="h-4 w-4" />
-                ফান্ড মুছুন
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={startEditingBatch}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  এডিট
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  className="text-[var(--negative)] hover:bg-[var(--negative-bg)]"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  মুছুন
+                </Button>
+              </div>
               <Button type="button" variant="secondary" size="sm" onClick={() => void handleToggleStatus()}>
                 <CheckCircle2 className="h-4 w-4" />
                 {batch.status === "active" ? "হিসাব সম্পন্ন / বন্ধ করুন" : "পুনরায় চালু করুন"}

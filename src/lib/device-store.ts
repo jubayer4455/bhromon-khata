@@ -8,6 +8,7 @@ import {
 } from "@/lib/indexed-db";
 import type {
   ChecklistCategory,
+  CustomCategory,
   ExpenseCategory,
   MoneyBreakdownBatch,
   PersonalBudget,
@@ -51,6 +52,7 @@ export interface DeviceDatabase {
   personal_debts: PersonalDebt[];
   recurring_bills: RecurringBill[];
   savings_goals: SavingsGoal[];
+  custom_categories: CustomCategory[];
 }
 
 export interface PersonalBundle {
@@ -61,6 +63,7 @@ export interface PersonalBundle {
   debts: PersonalDebt[];
   bills: RecurringBill[];
   savingsGoals: SavingsGoal[];
+  customCategories: CustomCategory[];
 }
 
 export type ChecklistPresetKey = "general" | "beach" | "hill" | "foreign";
@@ -151,7 +154,7 @@ function advanceScheduleDate(iso: string, frequency: "monthly" | "weekly"): stri
 
 function createEmptyDb(): DeviceDatabase {
   return {
-    version: 3,
+    version: 4,
     trips: [],
     friends: [],
     expenses: [],
@@ -166,13 +169,14 @@ function createEmptyDb(): DeviceDatabase {
     personal_debts: [],
     recurring_bills: [],
     savings_goals: [],
+    custom_categories: [],
   };
 }
 
 function normalizeDb(parsed: Partial<DeviceDatabase>): DeviceDatabase {
   const hasWallets = Array.isArray(parsed.wallets) && parsed.wallets.length > 0;
   return {
-    version: 3,
+    version: 4,
     trips: Array.isArray(parsed.trips) ? parsed.trips : [],
     friends: Array.isArray(parsed.friends) ? parsed.friends : [],
     expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
@@ -189,6 +193,7 @@ function normalizeDb(parsed: Partial<DeviceDatabase>): DeviceDatabase {
     personal_debts: Array.isArray(parsed.personal_debts) ? parsed.personal_debts : [],
     recurring_bills: Array.isArray(parsed.recurring_bills) ? parsed.recurring_bills : [],
     savings_goals: Array.isArray(parsed.savings_goals) ? parsed.savings_goals : [],
+    custom_categories: Array.isArray(parsed.custom_categories) ? parsed.custom_categories : [],
   };
 }
 
@@ -589,10 +594,12 @@ export const deviceStore = {
     foreign_amount?: number | null;
     foreign_currency?: string | null;
     exchange_rate?: number | null;
+    wallet_id?: string | null;
     shares: Array<{ friend_id: string; share_amount: number }>;
   }): TripExpense {
     const db = loadDb();
     const ts = nowIso();
+    const trip = db.trips.find((t) => t.id === input.tripId);
     let expense: TripExpense;
 
     if (input.expenseId) {
@@ -602,6 +609,41 @@ export const deviceStore = {
       if (prev.receipt_id && input.receipt_id !== prev.receipt_id) {
         void deleteReceiptImage(prev.receipt_id);
       }
+      const nextWalletId =
+        input.wallet_id !== undefined ? input.wallet_id : (prev.wallet_id ?? null);
+      let linkedTxId = prev.linked_personal_tx_id ?? null;
+
+      if (nextWalletId) {
+        const txIdx = linkedTxId
+          ? db.personal_transactions.findIndex((t) => t.id === linkedTxId)
+          : -1;
+        const txData: PersonalTransaction = {
+          id: txIdx !== -1 ? db.personal_transactions[txIdx].id : uid(),
+          kind: "expense",
+          title: `[ট্যুর] ${input.title.trim()}`,
+          purpose: trip?.title ?? "ভ্রমণ খরচ",
+          category: "entertainment",
+          amount: input.amount,
+          fee_amount: 0,
+          wallet_id: nextWalletId,
+          to_wallet_id: null,
+          breakdown_id: null,
+          occurred_on: input.spent_on,
+          note: input.note?.trim() || null,
+          linked_trip_ref: { kind: "expense", id: prev.id, tripId: input.tripId },
+          created_at: txIdx !== -1 ? db.personal_transactions[txIdx].created_at : ts,
+        };
+        if (txIdx !== -1) {
+          db.personal_transactions[txIdx] = txData;
+        } else {
+          db.personal_transactions.push(txData);
+        }
+        linkedTxId = txData.id;
+      } else if (linkedTxId) {
+        db.personal_transactions = db.personal_transactions.filter((t) => t.id !== linkedTxId);
+        linkedTxId = null;
+      }
+
       expense = {
         ...prev,
         title: input.title.trim(),
@@ -616,12 +658,36 @@ export const deviceStore = {
         foreign_amount: input.foreign_amount ?? null,
         foreign_currency: input.foreign_currency ?? null,
         exchange_rate: input.exchange_rate ?? null,
+        wallet_id: nextWalletId,
+        linked_personal_tx_id: linkedTxId,
       };
       db.expenses[idx] = expense;
       db.shares = db.shares.filter((s) => s.expense_id !== expense.id);
     } else {
+      const expenseId = uid();
+      let linkedTxId: string | null = null;
+      if (input.wallet_id) {
+        linkedTxId = uid();
+        db.personal_transactions.push({
+          id: linkedTxId,
+          kind: "expense",
+          title: `[ট্যুর] ${input.title.trim()}`,
+          purpose: trip?.title ?? "ভ্রমণ খরচ",
+          category: "entertainment",
+          amount: input.amount,
+          fee_amount: 0,
+          wallet_id: input.wallet_id,
+          to_wallet_id: null,
+          breakdown_id: null,
+          occurred_on: input.spent_on,
+          note: input.note?.trim() || null,
+          linked_trip_ref: { kind: "expense", id: expenseId, tripId: input.tripId },
+          created_at: ts,
+        });
+      }
+
       expense = {
-        id: uid(),
+        id: expenseId,
         user_id: DEVICE_USER_ID,
         trip_id: input.tripId,
         title: input.title.trim(),
@@ -636,6 +702,8 @@ export const deviceStore = {
         foreign_amount: input.foreign_amount ?? null,
         foreign_currency: input.foreign_currency ?? null,
         exchange_rate: input.exchange_rate ?? null,
+        wallet_id: input.wallet_id ?? null,
+        linked_personal_tx_id: linkedTxId,
         created_at: ts,
       };
       db.expenses.push(expense);
@@ -656,15 +724,36 @@ export const deviceStore = {
     return expense;
   },
 
-  deleteExpense(expenseId: string): void {
+  deleteExpense(expenseId: string): { expense: TripExpense; shares: TripExpenseShare[]; linkedTx: PersonalTransaction | null } | null {
     const db = loadDb();
     const target = db.expenses.find((e) => e.id === expenseId);
-    if (target?.receipt_id) {
+    if (!target) return null;
+    const prevShares = db.shares.filter((s) => s.expense_id === expenseId);
+    const linkedTx = target.linked_personal_tx_id
+      ? (db.personal_transactions.find((t) => t.id === target.linked_personal_tx_id) ?? null)
+      : null;
+    if (target.receipt_id) {
       void deleteReceiptImage(target.receipt_id);
     }
     db.expenses = db.expenses.filter((e) => e.id !== expenseId);
     db.shares = db.shares.filter((s) => s.expense_id !== expenseId);
+    if (linkedTx) {
+      db.personal_transactions = db.personal_transactions.filter((t) => t.id !== linkedTx.id);
+    }
     saveDb(db);
+    return { expense: target, shares: prevShares, linkedTx };
+  },
+
+  restoreExpense(snap: { expense: TripExpense; shares: TripExpenseShare[]; linkedTx: PersonalTransaction | null }): void {
+    const db = loadDb();
+    if (!db.expenses.some((e) => e.id === snap.expense.id)) {
+      db.expenses.push(snap.expense);
+      db.shares.push(...snap.shares);
+      if (snap.linkedTx && !db.personal_transactions.some((t) => t.id === snap.linkedTx!.id)) {
+        db.personal_transactions.push(snap.linkedTx);
+      }
+      saveDb(db);
+    }
   },
 
   saveContribution(input: {
@@ -674,31 +763,94 @@ export const deviceStore = {
     amount: number;
     received_on: string;
     note: string | null;
+    wallet_id?: string | null;
   }): TripContribution {
     const db = loadDb();
     const ts = nowIso();
+    const trip = db.trips.find((t) => t.id === input.tripId);
+    const friend = db.friends.find((f) => f.id === input.friend_id);
+
     if (input.contributionId) {
       const idx = db.contributions.findIndex((c) => c.id === input.contributionId);
       if (idx === -1) throw new Error("জমার তথ্য পাওয়া যায়নি।");
+      const prev = db.contributions[idx];
+      const nextWalletId =
+        input.wallet_id !== undefined ? input.wallet_id : (prev.wallet_id ?? null);
+      let linkedTxId = prev.linked_personal_tx_id ?? null;
+
+      if (nextWalletId) {
+        const txIdx = linkedTxId
+          ? db.personal_transactions.findIndex((t) => t.id === linkedTxId)
+          : -1;
+        const txData: PersonalTransaction = {
+          id: txIdx !== -1 ? db.personal_transactions[txIdx].id : uid(),
+          kind: "expense",
+          title: `[ট্যুর জমা] ${friend?.name ?? "ফান্ড"}`,
+          purpose: trip?.title ?? "ভ্রমণ জমা",
+          category: "entertainment",
+          amount: input.amount,
+          fee_amount: 0,
+          wallet_id: nextWalletId,
+          to_wallet_id: null,
+          breakdown_id: null,
+          occurred_on: input.received_on,
+          note: input.note?.trim() || null,
+          linked_trip_ref: { kind: "contribution", id: prev.id, tripId: input.tripId },
+          created_at: txIdx !== -1 ? db.personal_transactions[txIdx].created_at : ts,
+        };
+        if (txIdx !== -1) db.personal_transactions[txIdx] = txData;
+        else db.personal_transactions.push(txData);
+        linkedTxId = txData.id;
+      } else if (linkedTxId) {
+        db.personal_transactions = db.personal_transactions.filter((t) => t.id !== linkedTxId);
+        linkedTxId = null;
+      }
+
       db.contributions[idx] = {
-        ...db.contributions[idx],
+        ...prev,
         friend_id: input.friend_id,
         amount: input.amount,
         received_on: input.received_on,
         note: input.note?.trim() || null,
+        wallet_id: nextWalletId,
+        linked_personal_tx_id: linkedTxId,
       };
       saveDb(db);
       return db.contributions[idx];
     }
 
+    const cid = uid();
+    let linkedTxId: string | null = null;
+    if (input.wallet_id) {
+      linkedTxId = uid();
+      db.personal_transactions.push({
+        id: linkedTxId,
+        kind: "expense",
+        title: `[ট্যুর জমা] ${friend?.name ?? "ফান্ড"}`,
+        purpose: trip?.title ?? "ভ্রমণ জমা",
+        category: "entertainment",
+        amount: input.amount,
+        fee_amount: 0,
+        wallet_id: input.wallet_id,
+        to_wallet_id: null,
+        breakdown_id: null,
+        occurred_on: input.received_on,
+        note: input.note?.trim() || null,
+        linked_trip_ref: { kind: "contribution", id: cid, tripId: input.tripId },
+        created_at: ts,
+      });
+    }
+
     const row: TripContribution = {
-      id: uid(),
+      id: cid,
       user_id: DEVICE_USER_ID,
       trip_id: input.tripId,
       friend_id: input.friend_id,
       amount: input.amount,
       received_on: input.received_on,
       note: input.note?.trim() || null,
+      wallet_id: input.wallet_id ?? null,
+      linked_personal_tx_id: linkedTxId,
       created_at: ts,
     };
     db.contributions.push(row);
@@ -706,10 +858,30 @@ export const deviceStore = {
     return row;
   },
 
-  deleteContribution(contributionId: string): void {
+  deleteContribution(contributionId: string): { contribution: TripContribution; linkedTx: PersonalTransaction | null } | null {
     const db = loadDb();
+    const target = db.contributions.find((c) => c.id === contributionId);
+    if (!target) return null;
+    const linkedTx = target.linked_personal_tx_id
+      ? (db.personal_transactions.find((t) => t.id === target.linked_personal_tx_id) ?? null)
+      : null;
     db.contributions = db.contributions.filter((c) => c.id !== contributionId);
+    if (linkedTx) {
+      db.personal_transactions = db.personal_transactions.filter((t) => t.id !== linkedTx.id);
+    }
     saveDb(db);
+    return { contribution: target, linkedTx };
+  },
+
+  restoreContribution(snap: { contribution: TripContribution; linkedTx: PersonalTransaction | null }): void {
+    const db = loadDb();
+    if (!db.contributions.some((c) => c.id === snap.contribution.id)) {
+      db.contributions.push(snap.contribution);
+      if (snap.linkedTx && !db.personal_transactions.some((t) => t.id === snap.linkedTx!.id)) {
+        db.personal_transactions.push(snap.linkedTx);
+      }
+      saveDb(db);
+    }
   },
 
   createSettlement(input: {
@@ -952,6 +1124,7 @@ export const deviceStore = {
       ),
       bills: [...db.recurring_bills].sort((a, b) => a.next_due_on.localeCompare(b.next_due_on)),
       savingsGoals: [...db.savings_goals].sort((a, b) => a.created_at.localeCompare(b.created_at)),
+      customCategories: [...db.custom_categories].sort((a, b) => a.created_at.localeCompare(b.created_at)),
     };
   },
 
@@ -1109,16 +1282,68 @@ export const deviceStore = {
     return row;
   },
 
-  deletePersonalTransaction(txId: string): void {
+  deletePersonalTransaction(txId: string): { tx: PersonalTransaction; linkedBatchId: string | null } | null {
     const db = loadDb();
     const target = db.personal_transactions.find((t) => t.id === txId);
-    if (target?.receipt_id) {
+    if (!target) return null;
+    if (target.receipt_id) {
       void deleteReceiptImage(target.receipt_id);
     }
+    const batch = db.personal_breakdowns.find((b) => b.transfer_tx_id === txId);
     db.personal_transactions = db.personal_transactions.filter((t) => t.id !== txId);
     db.personal_breakdowns = db.personal_breakdowns.map((b) =>
       b.transfer_tx_id === txId ? { ...b, transfer_tx_id: null } : b
     );
+    saveDb(db);
+    return { tx: target, linkedBatchId: batch?.id ?? null };
+  },
+
+  restorePersonalTransaction(snap: { tx: PersonalTransaction; linkedBatchId: string | null }): void {
+    const db = loadDb();
+    if (!db.personal_transactions.some((t) => t.id === snap.tx.id)) {
+      db.personal_transactions.push(snap.tx);
+      if (snap.linkedBatchId) {
+        db.personal_breakdowns = db.personal_breakdowns.map((b) =>
+          b.id === snap.linkedBatchId ? { ...b, transfer_tx_id: snap.tx.id } : b
+        );
+      }
+      saveDb(db);
+    }
+  },
+
+  bulkAddPersonalTransactions(rows: Array<Omit<PersonalTransaction, "id" | "created_at">>): number {
+    const db = loadDb();
+    const ts = nowIso();
+    for (const r of rows) {
+      db.personal_transactions.push({
+        ...r,
+        id: uid(),
+        created_at: ts,
+      });
+    }
+    saveDb(db);
+    return rows.length;
+  },
+
+  saveCustomCategory(input: { label: string; kind: "expense" | "income"; color: string }): CustomCategory {
+    const db = loadDb();
+    const label = input.label.trim();
+    if (!label) throw new Error("ক্যাটাগরির নাম লিখুন।");
+    const row: CustomCategory = {
+      id: `custom_${uid()}`,
+      label,
+      kind: input.kind,
+      color: input.color || "#2F6F4E",
+      created_at: nowIso(),
+    };
+    db.custom_categories.push(row);
+    saveDb(db);
+    return row;
+  },
+
+  deleteCustomCategory(categoryId: string): void {
+    const db = loadDb();
+    db.custom_categories = db.custom_categories.filter((c) => c.id !== categoryId);
     saveDb(db);
   },
 
@@ -1175,6 +1400,70 @@ export const deviceStore = {
     db.personal_breakdowns.push(batch);
     saveDb(db);
     return batch;
+  },
+
+  updateBreakdownBatch(
+    batchId: string,
+    input: {
+      title: string;
+      source_wallet_id?: string | null;
+      target_wallet_id: string;
+      initial_amount: number;
+      fee_amount?: number;
+      created_on: string;
+      note?: string | null;
+    }
+  ): MoneyBreakdownBatch {
+    const db = loadDb();
+    const idx = db.personal_breakdowns.findIndex((b) => b.id === batchId);
+    if (idx === -1) throw new Error("টাকা ভাঙানোর ফান্ডটি পাওয়া যায়নি।");
+    const prev = db.personal_breakdowns[idx];
+    const fee = Number(input.fee_amount ?? 0) || 0;
+    const sourceId = input.source_wallet_id ?? null;
+    let transferTxId = prev.transfer_tx_id ?? null;
+
+    if (sourceId) {
+      const sourceW = db.wallets.find((w) => w.id === sourceId);
+      const targetW = db.wallets.find((w) => w.id === input.target_wallet_id);
+      const txIdx = transferTxId
+        ? db.personal_transactions.findIndex((t) => t.id === transferTxId)
+        : -1;
+      const txPayload: PersonalTransaction = {
+        id: txIdx !== -1 ? db.personal_transactions[txIdx].id : uid(),
+        kind: "transfer",
+        title: `${sourceW?.name ?? "ওয়ালেট"} → ${targetW?.name ?? "ক্যাশ"} (${input.title.trim()})`,
+        purpose: input.note?.trim() || "টাকা / নোট ভাঙানো ট্রান্সফার",
+        category: "cashout",
+        amount: input.initial_amount,
+        fee_amount: fee,
+        wallet_id: sourceId,
+        to_wallet_id: input.target_wallet_id,
+        breakdown_id: batchId,
+        occurred_on: input.created_on,
+        note: input.note?.trim() || null,
+        created_at: txIdx !== -1 ? db.personal_transactions[txIdx].created_at : nowIso(),
+      };
+      if (txIdx !== -1) db.personal_transactions[txIdx] = txPayload;
+      else db.personal_transactions.push(txPayload);
+      transferTxId = txPayload.id;
+    } else if (transferTxId) {
+      db.personal_transactions = db.personal_transactions.filter((t) => t.id !== transferTxId);
+      transferTxId = null;
+    }
+
+    db.personal_breakdowns[idx] = {
+      ...prev,
+      title: input.title.trim(),
+      source_wallet_id: sourceId,
+      target_wallet_id: input.target_wallet_id,
+      initial_amount: input.initial_amount,
+      fee_amount: fee,
+      created_on: input.created_on,
+      note: input.note?.trim() || null,
+      transfer_tx_id: transferTxId,
+    };
+    saveDb(db);
+    return db.personal_breakdowns[idx];
   },
 
   toggleBreakdownBatchStatus(batchId: string): MoneyBreakdownBatch {
@@ -1368,6 +1657,10 @@ export const deviceStore = {
     frequency: "monthly" | "weekly";
     next_due_on: string;
     active?: boolean;
+    bill_type?: "bill" | "emi" | "card";
+    total_installments?: number | null;
+    paid_installments?: number;
+    card_limit?: number | null;
   }): RecurringBill {
     const db = loadDb();
     if (input.billId) {
@@ -1382,6 +1675,10 @@ export const deviceStore = {
         frequency: input.frequency,
         next_due_on: input.next_due_on,
         active: input.active ?? db.recurring_bills[idx].active,
+        bill_type: input.bill_type ?? db.recurring_bills[idx].bill_type ?? "bill",
+        total_installments: input.total_installments ?? db.recurring_bills[idx].total_installments ?? null,
+        paid_installments: input.paid_installments ?? db.recurring_bills[idx].paid_installments ?? 0,
+        card_limit: input.card_limit ?? db.recurring_bills[idx].card_limit ?? null,
       };
       saveDb(db);
       return db.recurring_bills[idx];
@@ -1397,6 +1694,10 @@ export const deviceStore = {
       next_due_on: input.next_due_on,
       last_paid_on: null,
       active: input.active ?? true,
+      bill_type: input.bill_type ?? "bill",
+      total_installments: input.total_installments ?? null,
+      paid_installments: input.paid_installments ?? 0,
+      card_limit: input.card_limit ?? null,
       created_at: nowIso(),
     };
     db.recurring_bills.push(row);
@@ -1410,12 +1711,19 @@ export const deviceStore = {
     if (idx === -1) throw new Error("বিলটি পাওয়া যায়নি।");
     const bill = db.recurring_bills[idx];
     const ts = nowIso();
+    const isEmi = bill.bill_type === "emi" && bill.total_installments && bill.total_installments > 0;
+    const nextPaidCount = isEmi ? (bill.paid_installments ?? 0) + 1 : bill.paid_installments ?? 0;
 
     const tx: PersonalTransaction = {
       id: uid(),
       kind: "expense",
-      title: bill.title,
-      purpose: "নিয়মিত বিল পরিশোধ",
+      title: isEmi ? `${bill.title} (কিস্তি ${nextPaidCount}/${bill.total_installments})` : bill.title,
+      purpose:
+        bill.bill_type === "emi"
+          ? "EMI / কিস্তি পরিশোধ"
+          : bill.bill_type === "card"
+            ? "ক্রেডিট কার্ড বিল"
+            : "নিয়মিত বিল পরিশোধ",
       category: bill.category,
       amount: bill.amount,
       fee_amount: 0,
@@ -1431,6 +1739,8 @@ export const deviceStore = {
     const updatedBill: RecurringBill = {
       ...bill,
       last_paid_on: paidOn,
+      paid_installments: nextPaidCount,
+      active: isEmi && nextPaidCount >= (bill.total_installments ?? 0) ? false : bill.active,
       next_due_on: advanceScheduleDate(bill.next_due_on, bill.frequency),
     };
     db.recurring_bills[idx] = updatedBill;

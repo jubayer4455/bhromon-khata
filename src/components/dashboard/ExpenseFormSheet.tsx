@@ -41,6 +41,7 @@ import { parseQuickExpenseText } from "@/lib/quick-parse";
 import { validateExpenseInput } from "@/lib/validation";
 import type {
   ExpenseCategory,
+  PersonalWallet,
   SplitType,
   TripExpense,
   TripExpenseShare,
@@ -62,6 +63,7 @@ interface ExpenseFormSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   friends: TripFriend[];
+  wallets?: PersonalWallet[];
   editingExpense?: TripExpense | null;
   duplicatingExpense?: TripExpense | null;
   editingShares?: TripExpenseShare[];
@@ -80,6 +82,7 @@ interface ExpenseFormSheetProps {
     foreign_amount?: number | null;
     foreign_currency?: string | null;
     exchange_rate?: number | null;
+    wallet_id?: string | null;
     shares: Array<{ friend_id: string; share_amount: number }>;
   }) => Promise<void>;
 }
@@ -96,6 +99,7 @@ export function ExpenseFormSheet({
   open,
   onOpenChange,
   friends,
+  wallets = [],
   editingExpense,
   duplicatingExpense = null,
   editingShares = [],
@@ -115,6 +119,7 @@ export function ExpenseFormSheet({
   const [category, setCategory] = useState<ExpenseCategory>("food");
   const [amountInput, setAmountInput] = useState("");
   const [paidBy, setPaidBy] = useState("fund");
+  const [pocketWalletId, setPocketWalletId] = useState<string>("none");
   const [spentOn, setSpentOn] = useState(todayIsoDate());
   const [splitType, setSplitType] = useState<SplitType>("equal");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -158,6 +163,7 @@ export function ExpenseFormSheet({
       setCategory(templateExpense.category);
       setAmountInput(String(templateExpense.amount));
       setPaidBy(templateExpense.paid_by);
+      setPocketWalletId(editingExpense?.wallet_id ?? "none");
       setSpentOn(editingExpense ? templateExpense.spent_on : todayIsoDate());
       setSplitType(templateExpense.split_type);
       setNote(templateExpense.note ?? "");
@@ -544,6 +550,7 @@ export function ExpenseFormSheet({
         foreign_amount: fAmt,
         foreign_currency: fAmt ? foreignCurrency : null,
         exchange_rate: fAmt && fRate ? fRate : null,
+        wallet_id: pocketWalletId !== "none" ? pocketWalletId : null,
         shares: computedShares,
       });
       onOpenChange(false);
@@ -1139,6 +1146,25 @@ export function ExpenseFormSheet({
               </div>
             )}
           </div>
+
+          {wallets.length > 0 && (
+            <div className="space-y-1.5">
+              <Label>আমার পকেট ওয়ালেট থেকেও কাটুন (ঐচ্ছিক)</Label>
+              <Select value={pocketWalletId} onValueChange={setPocketWalletId}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">পকেট ওয়ালেটে পরিবর্তন করবেন না</SelectItem>
+                  {wallets.map((w) => (
+                    <SelectItem key={w.id} value={w.id}>
+                      {w.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="expense-note">নোট (ঐচ্ছিক)</Label>

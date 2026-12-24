@@ -9,6 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { ResponsiveSheet } from "@/components/ui/responsive-sheet";
+import { usePreferences } from "@/contexts/PreferencesContext";
 import { cn } from "@/lib/utils";
 
 export type AppSection = "personal" | "trips" | "planner" | "reports";
@@ -38,9 +39,10 @@ export function DesktopAppRail({
   onChangeSection,
   onOpenQuickAdd,
 }: DesktopAppRailProps) {
+  const { t } = usePreferences();
   return (
     <aside
-      aria-label="মূল নেভিগেশন"
+      aria-label={t("মূল নেভিগেশন", "Main navigation")}
       className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col lg:gap-2 lg:sticky lg:top-20"
     >
       <div className="rounded-[1.75rem] border border-[var(--border)] bg-[var(--card)] p-3 shadow-sm space-y-2">
@@ -50,7 +52,7 @@ export function DesktopAppRail({
           className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-4 py-3 text-sm font-bold text-[var(--primary-foreground)] shadow-sm transition hover:opacity-95 cursor-pointer"
         >
           <Plus className="h-4 w-4" />
-          দ্রুত হিসাব যোগ
+          {t("দ্রুত হিসাব যোগ", "Quick Add")}
         </button>
 
         <nav className="space-y-1 pt-1">
@@ -215,8 +217,8 @@ export function QuickAddMenuSheet({
     },
     {
       icon: Wallet,
-      label: "হাতের নোট গণনা ও ব্যালেন্স মেলানো",
-      desc: "৳১,০০০ থেকে ৳১ নোট গুনে মানিব্যাগ মিলান",
+      label: "মোট ব্যালেন্স মেলান",
+      desc: "আলাদা নোট নয় — হাতে মোট কত টাকা আছে সরাসরি লিখুন",
       bg: "bg-stone-200/80 text-stone-800",
       onClick: onSelectDenomination,
     },

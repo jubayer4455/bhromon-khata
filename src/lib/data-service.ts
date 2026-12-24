@@ -1,6 +1,7 @@
 import { deviceStore, type ChecklistPresetKey, type PersonalBundle } from "@/lib/device-store";
 import type {
   ChecklistCategory,
+  CustomCategory,
   ExpenseCategory,
   MoneyBreakdownBatch,
   PersonalBudget,
@@ -89,13 +90,18 @@ export const dataService = {
     foreign_amount?: number | null;
     foreign_currency?: string | null;
     exchange_rate?: number | null;
+    wallet_id?: string | null;
     shares: Array<{ friend_id: string; share_amount: number }>;
   }): Promise<TripExpense> {
     return deviceStore.saveExpenseWithShares(input);
   },
 
-  async deleteExpense(expenseId: string): Promise<void> {
-    deviceStore.deleteExpense(expenseId);
+  async deleteExpense(expenseId: string) {
+    return deviceStore.deleteExpense(expenseId);
+  },
+
+  async restoreExpense(snap: NonNullable<ReturnType<typeof deviceStore.deleteExpense>>): Promise<void> {
+    deviceStore.restoreExpense(snap);
   },
 
   async saveContribution(input: {
@@ -105,12 +111,17 @@ export const dataService = {
     amount: number;
     received_on: string;
     note: string | null;
+    wallet_id?: string | null;
   }): Promise<TripContribution> {
     return deviceStore.saveContribution(input);
   },
 
-  async deleteContribution(contributionId: string): Promise<void> {
-    deviceStore.deleteContribution(contributionId);
+  async deleteContribution(contributionId: string) {
+    return deviceStore.deleteContribution(contributionId);
+  },
+
+  async restoreContribution(snap: NonNullable<ReturnType<typeof deviceStore.deleteContribution>>): Promise<void> {
+    deviceStore.restoreContribution(snap);
   },
 
   async createSettlement(input: {
@@ -202,8 +213,32 @@ export const dataService = {
     return deviceStore.savePersonalTransaction(input);
   },
 
-  async deletePersonalTransaction(txId: string): Promise<void> {
-    deviceStore.deletePersonalTransaction(txId);
+  async deletePersonalTransaction(txId: string) {
+    return deviceStore.deletePersonalTransaction(txId);
+  },
+
+  async restorePersonalTransaction(
+    snap: NonNullable<ReturnType<typeof deviceStore.deletePersonalTransaction>>
+  ): Promise<void> {
+    deviceStore.restorePersonalTransaction(snap);
+  },
+
+  async bulkAddPersonalTransactions(
+    rows: Array<Omit<PersonalTransaction, "id" | "created_at">>
+  ): Promise<number> {
+    return deviceStore.bulkAddPersonalTransactions(rows);
+  },
+
+  async saveCustomCategory(input: {
+    label: string;
+    kind: "expense" | "income";
+    color: string;
+  }): Promise<CustomCategory> {
+    return deviceStore.saveCustomCategory(input);
+  },
+
+  async deleteCustomCategory(categoryId: string): Promise<void> {
+    deviceStore.deleteCustomCategory(categoryId);
   },
 
   async createBreakdownBatch(input: {
@@ -216,6 +251,21 @@ export const dataService = {
     note?: string | null;
   }): Promise<MoneyBreakdownBatch> {
     return deviceStore.createBreakdownBatch(input);
+  },
+
+  async updateBreakdownBatch(
+    batchId: string,
+    input: {
+      title: string;
+      source_wallet_id?: string | null;
+      target_wallet_id: string;
+      initial_amount: number;
+      fee_amount?: number;
+      created_on: string;
+      note?: string | null;
+    }
+  ): Promise<MoneyBreakdownBatch> {
+    return deviceStore.updateBreakdownBatch(batchId, input);
   },
 
   async toggleBreakdownBatchStatus(batchId: string): Promise<MoneyBreakdownBatch> {
@@ -272,6 +322,10 @@ export const dataService = {
     frequency: "monthly" | "weekly";
     next_due_on: string;
     active?: boolean;
+    bill_type?: "bill" | "emi" | "card";
+    total_installments?: number | null;
+    paid_installments?: number;
+    card_limit?: number | null;
   }): Promise<RecurringBill> {
     return deviceStore.saveRecurringBill(input);
   },

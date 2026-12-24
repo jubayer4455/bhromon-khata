@@ -34,7 +34,7 @@ describe("Zubro Cost showcase & dual-mode on-device app flows", () => {
     render(<App />);
 
     expect(
-      await screen.findByText(/আমার বর্তমান পকেট ও অ্যাকাউন্ট/i)
+      await screen.findByText(/মোট ব্যালেন্স/i)
     ).toBeInTheDocument();
 
     const samplePersonalBtn = await screen.findByRole("button", { name: /নমুনা হিসাব দেখুন/i });

@@ -4,4 +4,6 @@
     <string name="title_activity_main">Zubro Cost</string>
     <string name="package_name">com.bhromonkhata.app</string>
     <string name="custom_url_scheme">com.bhromonkhata.app</string>
+    <string name="shortcut_expense">খরচ যোগ করুন</string>
+    <string name="shortcut_trips">ট্যুর হিসাব</string>
 </resources>

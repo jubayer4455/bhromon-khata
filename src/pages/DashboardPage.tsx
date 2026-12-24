@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, HardDrive, Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2, Settings2 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   DesktopAppRail,
@@ -10,29 +10,24 @@ import {
 } from "@/components/AppNavigation";
 import { ThemeToggleButton } from "@/components/ThemeToggleButton";
 import { ZubroLogo } from "@/components/ZubroLogo";
-import { BackupSheet } from "@/components/dashboard/BackupSheet";
 import { ContributionFormSheet } from "@/components/dashboard/ContributionFormSheet";
 import { ExpenseFormSheet } from "@/components/dashboard/ExpenseFormSheet";
 import { FriendFormSheet } from "@/components/dashboard/FriendFormSheet";
 import { TripFormSheet } from "@/components/dashboard/TripFormSheet";
 import { TripsWorkspace, type TripInnerTab } from "@/components/dashboard/TripsWorkspace";
 import { BreakdownBatchSheet } from "@/components/personal/BreakdownBatchSheet";
-import { DenominationModal } from "@/components/personal/DenominationModal";
 import { PersonalHomeView } from "@/components/personal/PersonalHomeView";
 import { PersonalTransactionSheet } from "@/components/personal/PersonalTransactionSheet";
+import { QuickBalanceModal } from "@/components/personal/QuickBalanceModal";
+import { SettingsSheet } from "@/components/personal/SettingsSheet";
 import { WalletManagementSheet } from "@/components/personal/WalletManagementSheet";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { usePreferences } from "@/contexts/PreferencesContext";
 import { useToast } from "@/contexts/ToastContext";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import {
-  APK_DOWNLOAD_FILENAME,
-  APK_DOWNLOAD_URL,
-  APP_NAME,
-  isNativeAndroidApp,
-} from "@/lib/app-info";
+import { APP_NAME, isNativeAndroidApp } from "@/lib/app-info";
 import { computeTripLedger } from "@/lib/balances";
 import { downloadTripCsv } from "@/lib/csv";
 import { dataService } from "@/lib/data-service";
@@ -80,6 +75,7 @@ function parseSectionParam(raw: string | null, hasTripParam: boolean): AppSectio
 
 export function DashboardPage() {
   const { showToast } = useToast();
+  const { hideBalances, toggleHideBalances, t } = usePreferences();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const isAndroid = isNativeAndroidApp();
@@ -205,7 +201,8 @@ export function DashboardPage() {
       personalBundle.wallets,
       personalBundle.transactions,
       currentMonth,
-      today
+      today,
+      personalBundle.customCategories
     );
   }, [personalBundle, currentMonth, today]);
 
@@ -223,7 +220,9 @@ export function DashboardPage() {
     return computeBudgetStatuses(
       personalBundle.budgets,
       personalBundle.transactions,
-      currentMonth
+      currentMonth,
+      undefined,
+      personalBundle.customCategories
     );
   }, [personalBundle, currentMonth]);
 
@@ -303,6 +302,7 @@ export function DashboardPage() {
       foreign_amount?: number | null;
       foreign_currency?: string | null;
       exchange_rate?: number | null;
+      wallet_id?: string | null;
       shares: Array<{ friend_id: string; share_amount: number }>;
     }) => {
       if (!activeTripId) throw new Error("কোনো ভ্রমণ নির্বাচিত নেই।");
@@ -316,9 +316,21 @@ export function DashboardPage() {
 
   const deleteExpenseMutation = useMutation({
     mutationFn: (expenseId: string) => dataService.deleteExpense(expenseId),
-    onSuccess: async () => {
+    onSuccess: async (snap) => {
       await invalidateAllData(activeTripId);
-      showToast("খরচটি মুছে ফেলা হয়েছে");
+      showToast("খরচটি মুছে ফেলা হয়েছে", {
+        variant: "info",
+        action: snap
+          ? {
+              label: "ফিরিয়ে আনুন",
+              onClick: async () => {
+                await dataService.restoreExpense(snap);
+                await invalidateAllData(activeTripId);
+                showToast("খরচটি ফিরিয়ে আনা হয়েছে ✓");
+              },
+            }
+          : undefined,
+      });
     },
   });
 
@@ -329,6 +341,7 @@ export function DashboardPage() {
       amount: number;
       received_on: string;
       note: string | null;
+      wallet_id?: string | null;
     }) => {
       if (!activeTripId) throw new Error("কোনো ভ্রমণ নির্বাচিত নেই।");
       return dataService.saveContribution({ ...input, tripId: activeTripId });
@@ -341,9 +354,21 @@ export function DashboardPage() {
 
   const deleteContributionMutation = useMutation({
     mutationFn: (contributionId: string) => dataService.deleteContribution(contributionId),
-    onSuccess: async () => {
+    onSuccess: async (snap) => {
       await invalidateAllData(activeTripId);
-      showToast("জমার হিসাব মুছে ফেলা হয়েছে");
+      showToast("জমার হিসাব মুছে ফেলা হয়েছে", {
+        variant: "info",
+        action: snap
+          ? {
+              label: "ফিরিয়ে আনুন",
+              onClick: async () => {
+                await dataService.restoreContribution(snap);
+                await invalidateAllData(activeTripId);
+                showToast("জমা ফিরিয়ে আনা হয়েছে ✓");
+              },
+            }
+          : undefined,
+      });
     },
   });
 
@@ -470,48 +495,43 @@ export function DashboardPage() {
 
   return (
     <div className="min-h-screen pb-24 lg:pb-12">
-      {/* Top App Header */}
-      <header className="sticky top-0 z-30 border-b border-[var(--border)]/80 bg-[var(--card)]/90 backdrop-blur-md no-print">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3 min-w-0">
+      {/* Minimal Clean App Header */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border)]/70 bg-[var(--card)]/90 backdrop-blur-md no-print">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2.5 min-w-0">
             {isAndroid ? (
-              <ZubroLogo className="h-10 w-10 shrink-0 rounded-2xl shadow-sm" />
+              <ZubroLogo className="h-9 w-9 shrink-0 rounded-xl shadow-sm" />
             ) : (
               <Link to="/" title="হোম পাতা" className="shrink-0">
-                <ZubroLogo className="h-10 w-10 rounded-2xl shadow-sm" />
+                <ZubroLogo className="h-9 w-9 rounded-xl shadow-sm" />
               </Link>
             )}
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-lg font-bold leading-tight truncate">{APP_NAME}</span>
-                <Badge variant="outline" className="hidden sm:inline-flex text-[10px] px-2 py-0">
-                  অফলাইন
-                </Badge>
-              </div>
-              <span className="block text-xs text-[var(--muted-foreground)] truncate">
-                দৈনিক পকেট ও ভ্রমণ হিসাব · ডিভাইসে সংরক্ষিত
-              </span>
-            </div>
+            <span className="text-base font-bold leading-tight truncate">{APP_NAME}</span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={hideBalances ? t("ব্যালেন্স দেখান", "Show balances") : t("ব্যালেন্স লুকান", "Hide balances")}
+              title={hideBalances ? t("ব্যালেন্স দেখান", "Show balances") : t("ব্যালেন্স লুকান", "Hide balances")}
+              onClick={toggleHideBalances}
+              className="h-9 w-9 p-0 rounded-xl"
+            >
+              {hideBalances ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </Button>
             <ThemeToggleButton />
-            {!isAndroid && (
-              <Button asChild type="button" variant="outline" size="sm" className="hidden sm:inline-flex">
-                <a href={APK_DOWNLOAD_URL} download={APK_DOWNLOAD_FILENAME}>
-                  <Download className="h-4 w-4" />
-                  <span>APK</span>
-                </a>
-              </Button>
-            )}
             <Button
               type="button"
               variant="outline"
               size="sm"
+              aria-label={t("সেটিংস ও ব্যাকআপ", "Settings & Backup")}
               onClick={() => setBackupSheetOpen(true)}
+              className="h-9 rounded-xl px-2.5 sm:px-3"
             >
-              <HardDrive className="h-4 w-4" />
-              <span>ব্যাকআপ</span>
+              <Settings2 className="h-4 w-4" />
+              <span className="hidden sm:inline">{t("সেটিংস", "Settings")}</span>
             </Button>
           </div>
         </div>
@@ -546,6 +566,7 @@ export function DashboardPage() {
               summary={personalSummary}
               breakdowns={breakdownSummaries}
               transactions={personalBundle?.transactions ?? []}
+              customCategories={personalBundle?.customCategories ?? []}
               overallBudgetStatus={overallBudgetStatus}
               upcomingBillsCount={upcomingBillsCount}
               onAddTx={(kind, wId) => openPersonalTxModal(kind, { walletId: wId ?? null })}
@@ -562,12 +583,24 @@ export function DashboardPage() {
                 setPtxSheetOpen(true);
               }}
               onDeleteTx={async (txId) => {
-                await dataService.deletePersonalTransaction(txId);
+                const snap = await dataService.deletePersonalTransaction(txId);
                 await invalidateAllData();
-                showToast("লেনদেন মুছে ফেলা হয়েছে");
+                showToast("লেনদেন মুছে ফেলা হয়েছে", {
+                  variant: "info",
+                  action: snap
+                    ? {
+                        label: "ফিরিয়ে আনুন",
+                        onClick: async () => {
+                          await dataService.restorePersonalTransaction(snap);
+                          await invalidateAllData();
+                          showToast("লেনদেন ফিরিয়ে আনা হয়েছে ✓");
+                        },
+                      }
+                    : undefined,
+                });
               }}
               onOpenWallets={() => setWalletSheetOpen(true)}
-              onOpenDenomination={() => setDenomSheetOpen(true)}
+              onOpenQuickBalance={() => setDenomSheetOpen(true)}
               onOpenNewBreakdown={() => {
                 setInspectingBatch(null);
                 setBreakdownSheetOpen(true);
@@ -712,6 +745,7 @@ export function DashboardPage() {
             >
               <PlannerView
                 wallets={personalBundle.wallets}
+                customCategories={personalBundle.customCategories}
                 budgetStatuses={budgetStatuses}
                 debts={personalBundle.debts}
                 bills={personalBundle.bills}
@@ -784,6 +818,7 @@ export function DashboardPage() {
             onOpenChange={setPtxSheetOpen}
             wallets={personalBundle.wallets}
             activeBreakdowns={personalBundle.breakdowns.filter((b) => b.status === "active")}
+            customCategories={personalBundle.customCategories}
             initialKind={ptxInitialKind}
             initialBreakdownId={ptxInitialBreakdownId}
             initialWalletId={ptxInitialWalletId}
@@ -799,7 +834,7 @@ export function DashboardPage() {
             onChanged={() => invalidateAllData()}
           />
 
-          <DenominationModal
+          <QuickBalanceModal
             open={denomSheetOpen}
             onOpenChange={setDenomSheetOpen}
             walletsWithBalance={personalSummary.wallets}
@@ -819,10 +854,12 @@ export function DashboardPage() {
         </>
       )}
 
-      {/* Backup & Trip Sheets */}
-      <BackupSheet
+      {/* Unified Settings & Backup Sheet */}
+      <SettingsSheet
         open={backupSheetOpen}
         onOpenChange={setBackupSheetOpen}
+        wallets={personalBundle?.wallets ?? []}
+        customCategories={personalBundle?.customCategories ?? []}
         onDataChanged={() => invalidateAllData()}
       />
 
@@ -842,6 +879,7 @@ export function DashboardPage() {
             open={expenseSheetOpen}
             onOpenChange={setExpenseSheetOpen}
             friends={bundle.friends}
+            wallets={personalBundle?.wallets ?? []}
             editingExpense={editingExpense}
             duplicatingExpense={duplicatingExpense}
             editingShares={bundle.shares}
@@ -858,6 +896,7 @@ export function DashboardPage() {
             open={contribSheetOpen}
             onOpenChange={setContribSheetOpen}
             friends={bundle.friends}
+            wallets={personalBundle?.wallets ?? []}
             editingContribution={editingContrib}
             onOpenAddFriend={() => {
               setEditingFriend(null);

@@ -15,11 +15,12 @@ import {
   ShoppingBasket,
   Smartphone,
   Sparkles,
+  Tag,
   Wallet,
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import type { PersonalCategory, PersonalWalletType } from "@/types/database";
+import type { CustomCategory, PersonalCategory, PersonalWalletType } from "@/types/database";
 
 export interface PersonalCategoryMeta {
   id: PersonalCategory;
@@ -172,8 +173,55 @@ const PERSONAL_CAT_MAP = Object.fromEntries(
   PERSONAL_CATEGORIES.map((c) => [c.id, c])
 ) as Record<PersonalCategory, PersonalCategoryMeta>;
 
-export function getPersonalCategoryMeta(category: string): PersonalCategoryMeta {
-  return PERSONAL_CAT_MAP[category as PersonalCategory] ?? PERSONAL_CAT_MAP.other;
+export const CUSTOM_CATEGORY_COLORS = [
+  "#2F6F4E",
+  "#3B7A8C",
+  "#D97736",
+  "#C84B59",
+  "#8E5E93",
+  "#536895",
+  "#8C5E3C",
+  "#2C7A7B",
+] as const;
+
+export function getPersonalCategoryMeta(
+  category: string,
+  customCategories?: CustomCategory[]
+): PersonalCategoryMeta {
+  const builtin = PERSONAL_CAT_MAP[category as PersonalCategory];
+  if (builtin) return builtin;
+  const custom = customCategories?.find((c) => c.id === category);
+  if (custom) {
+    return {
+      id: custom.id,
+      label: custom.label,
+      kind: custom.kind,
+      icon: Tag,
+      chartColor: custom.color || "#6B7B6E",
+      badgeBg: "bg-[var(--secondary)]",
+      badgeText: "text-[var(--foreground)]",
+    };
+  }
+  return PERSONAL_CAT_MAP.other;
+}
+
+export function getAllPersonalCategories(
+  kind: "expense" | "income",
+  customCategories: CustomCategory[] = []
+): PersonalCategoryMeta[] {
+  const base = kind === "income" ? PERSONAL_INCOME_CATEGORIES : PERSONAL_EXPENSE_CATEGORIES;
+  const extras: PersonalCategoryMeta[] = customCategories
+    .filter((c) => c.kind === kind)
+    .map((c) => ({
+      id: c.id,
+      label: c.label,
+      kind: c.kind,
+      icon: Tag,
+      chartColor: c.color || "#6B7B6E",
+      badgeBg: "bg-[var(--secondary)]",
+      badgeText: "text-[var(--foreground)]",
+    }));
+  return [...base, ...extras];
 }
 
 export interface WalletTypeMeta {

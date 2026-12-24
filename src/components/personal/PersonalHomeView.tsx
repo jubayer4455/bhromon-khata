@@ -3,9 +3,8 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowLeftRight,
-  ArrowUpRight,
   Banknote,
-  Calculator,
+  ChevronDown,
   Copy,
   Image as ImageIcon,
   Layers,
@@ -13,6 +12,7 @@ import {
   Plus,
   Search,
   Settings2,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Wallet,
@@ -24,23 +24,32 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { ResponsiveSheet } from "@/components/ui/responsive-sheet";
-import { formatBanglaDate, formatTaka, toBanglaNumber } from "@/lib/format";
+import { usePreferences } from "@/contexts/PreferencesContext";
+import { formatBanglaDate, todayIsoDate, toBanglaNumber } from "@/lib/format";
 import { getReceiptImage } from "@/lib/indexed-db";
-import { getPersonalCategoryMeta, getWalletTypeMeta } from "@/lib/personal-categories";
+import {
+  getAllPersonalCategories,
+  getPersonalCategoryMeta,
+  getWalletTypeMeta,
+} from "@/lib/personal-categories";
 import type {
   BreakdownBatchSummary,
   BudgetStatus,
   PersonalSummary,
 } from "@/lib/personal-ledger";
 import type {
+  CustomCategory,
   PersonalTransaction,
   PersonalTransactionKind,
 } from "@/types/database";
+
+type DatePreset = "all" | "today" | "week" | "month" | "prev_month" | "custom";
 
 interface PersonalHomeViewProps {
   summary: PersonalSummary;
   breakdowns: BreakdownBatchSummary[];
   transactions: PersonalTransaction[];
+  customCategories: CustomCategory[];
   overallBudgetStatus: BudgetStatus | null;
   upcomingBillsCount: number;
   onAddTx: (kind: PersonalTransactionKind, presetWalletId?: string | null) => void;
@@ -48,7 +57,7 @@ interface PersonalHomeViewProps {
   onDuplicateTx: (tx: PersonalTransaction) => void;
   onDeleteTx: (txId: string) => Promise<void>;
   onOpenWallets: () => void;
-  onOpenDenomination: () => void;
+  onOpenQuickBalance: () => void;
   onOpenNewBreakdown: () => void;
   onInspectBreakdown: (item: BreakdownBatchSummary) => void;
   onAddExpenseToBreakdown: (batchId: string, walletId: string) => void;
@@ -56,10 +65,17 @@ interface PersonalHomeViewProps {
   onGoToPlanner: () => void;
 }
 
+function getPrevMonthPrefix(iso: string): string {
+  const [y, m] = iso.slice(0, 7).split("-").map(Number);
+  const dt = new Date(y || 2026, (m || 1) - 2, 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+}
+
 export function PersonalHomeView({
   summary,
   breakdowns,
   transactions,
+  customCategories,
   overallBudgetStatus,
   upcomingBillsCount,
   onAddTx,
@@ -67,15 +83,24 @@ export function PersonalHomeView({
   onDuplicateTx,
   onDeleteTx,
   onOpenWallets,
-  onOpenDenomination,
+  onOpenQuickBalance,
   onOpenNewBreakdown,
   onInspectBreakdown,
   onAddExpenseToBreakdown,
   onLoadSamplePersonal,
   onGoToPlanner,
 }: PersonalHomeViewProps) {
+  const { showTaka, t } = usePreferences();
+
   const [selectedWalletFilter, setSelectedWalletFilter] = useState<string>("all");
   const [kindFilter, setKindFilter] = useState<"all" | PersonalTransactionKind>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [datePreset, setDatePreset] = useState<DatePreset>("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const [showAllBreakdowns, setShowAllBreakdowns] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [deletingTx, setDeletingTx] = useState<PersonalTransaction | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -93,6 +118,32 @@ export function PersonalHomeView({
     [breakdowns]
   );
 
+  const filterCategories = useMemo(
+    () => [
+      ...getAllPersonalCategories("expense", customCategories),
+      ...getAllPersonalCategories("income", customCategories).filter(
+        (inc) => inc.id === "salary" || inc.id === "freelance" || inc.id.startsWith("custom_")
+      ),
+    ],
+    [customCategories]
+  );
+
+  const activeFilterCount =
+    (selectedWalletFilter !== "all" ? 1 : 0) +
+    (kindFilter !== "all" ? 1 : 0) +
+    (categoryFilter !== "all" ? 1 : 0) +
+    (datePreset !== "all" ? 1 : 0);
+
+  const clearFilters = () => {
+    setSelectedWalletFilter("all");
+    setKindFilter("all");
+    setCategoryFilter("all");
+    setDatePreset("all");
+    setCustomFrom("");
+    setCustomTo("");
+    setSearchQuery("");
+  };
+
   const openReceiptPreview = async (tx: PersonalTransaction) => {
     if (!tx.receipt_id) return;
     setViewingReceipt({ title: tx.title, src: null });
@@ -102,6 +153,13 @@ export function PersonalHomeView({
 
   const filteredTxs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const today = todayIsoDate();
+    const thisMonth = today.slice(0, 7);
+    const prevMonth = getPrevMonthPrefix(today);
+    const weekAgo = new Date();
+    weekAgo.setDate(weekAgo.getDate() - 6);
+    const weekAgoIso = weekAgo.toISOString().slice(0, 10);
+
     return transactions.filter((tx) => {
       if (
         selectedWalletFilter !== "all" &&
@@ -110,8 +168,15 @@ export function PersonalHomeView({
       ) {
         return false;
       }
-      if (kindFilter !== "all" && tx.kind !== kindFilter) {
-        return false;
+      if (kindFilter !== "all" && tx.kind !== kindFilter) return false;
+      if (categoryFilter !== "all" && tx.category !== categoryFilter) return false;
+      if (datePreset === "today" && tx.occurred_on !== today) return false;
+      if (datePreset === "week" && tx.occurred_on < weekAgoIso) return false;
+      if (datePreset === "month" && !tx.occurred_on.startsWith(thisMonth)) return false;
+      if (datePreset === "prev_month" && !tx.occurred_on.startsWith(prevMonth)) return false;
+      if (datePreset === "custom") {
+        if (customFrom && tx.occurred_on < customFrom) return false;
+        if (customTo && tx.occurred_on > customTo) return false;
       }
       if (q) {
         const hay = `${tx.title} ${tx.purpose ?? ""} ${tx.note ?? ""}`.toLowerCase();
@@ -119,7 +184,16 @@ export function PersonalHomeView({
       }
       return true;
     });
-  }, [transactions, selectedWalletFilter, kindFilter, searchQuery]);
+  }, [
+    transactions,
+    selectedWalletFilter,
+    kindFilter,
+    categoryFilter,
+    datePreset,
+    customFrom,
+    customTo,
+    searchQuery,
+  ]);
 
   const groupedTxs = useMemo(() => {
     const groups = new Map<string, { date: string; totalSpent: number; items: PersonalTransaction[] }>();
@@ -157,535 +231,569 @@ export function PersonalHomeView({
     summary.wallets.some((w) => w.wallet.opening_balance > 0);
 
   const activeBreakdowns = breakdowns.filter((b) => b.batch.status === "active");
-  const closedBreakdowns = breakdowns.filter((b) => b.batch.status === "closed");
+  const visibleBreakdowns = showAllBreakdowns ? activeBreakdowns : activeBreakdowns.slice(0, 2);
 
   return (
     <div className="space-y-6">
-      {/* Top Hero Card */}
-      <Card className="overflow-hidden border-[var(--primary)]/20 bg-gradient-to-br from-[var(--card)] via-[var(--card)] to-[var(--secondary)]/55">
+      {/* Calm, Uncluttered Balance Hero Card */}
+      <Card className="overflow-hidden border-[var(--primary)]/18 bg-gradient-to-br from-[var(--card)] via-[var(--card)] to-[var(--secondary)]/45">
         <CardContent className="p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="space-y-1.5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--primary)]">
-                  <Wallet className="h-3.5 w-3.5" />
-                  আমার বর্তমান পকেট ও অ্যাকাউন্ট
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--muted-foreground)]">
+                  <Wallet className="h-3.5 w-3.5 text-[var(--primary)]" />
+                  {t("মোট ব্যালেন্স", "Total Balance")}
                 </span>
                 {upcomingBillsCount > 0 && (
                   <button
                     type="button"
                     onClick={onGoToPlanner}
-                    className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 cursor-pointer hover:opacity-90"
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 cursor-pointer"
                   >
                     <AlertTriangle className="h-3 w-3" />
-                    {toBanglaNumber(upcomingBillsCount)}টি আসন্ন বিল
+                    {toBanglaNumber(upcomingBillsCount)}টি বিল
                   </button>
                 )}
               </div>
 
               <h1 className="text-3xl font-bold tracking-tight text-[var(--foreground)] sm:text-4xl tabular-nums-bn">
-                {formatTaka(summary.totalBalance)}
+                {showTaka(summary.totalBalance)}
               </h1>
-              <p className="text-xs text-[var(--muted-foreground)] tabular-nums-bn">
-                সব মিলিয়ে হাতে ও ডিজিটাল ওয়ালেটে মোট ব্যালেন্স ({toBanglaNumber(summary.wallets.length)}টি অ্যাকাউন্ট)
-              </p>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" onClick={() => onAddTx("expense")}>
+            {/* Only 2 crisp primary actions */}
+            <div className="flex items-center gap-2.5">
+              <Button type="button" onClick={() => onAddTx("expense")} className="flex-1 sm:flex-initial">
                 <Plus className="h-4 w-4" />
-                খরচ / ভাঙা
+                {t("যোগ করুন", "Add Entry")}
               </Button>
-              <Button type="button" size="sm" variant="secondary" onClick={() => onAddTx("income")}>
-                <ArrowDownLeft className="h-4 w-4" />
-                আয় / জমা
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={onOpenNewBreakdown}>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={onOpenNewBreakdown}
+                className="flex-1 sm:flex-initial"
+              >
                 <Banknote className="h-4 w-4" />
-                টাকা ভাঙান
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={onOpenDenomination}>
-                <Calculator className="h-4 w-4" />
-                নোট গণনা
+                {t("টাকা ভাঙান", "Cash Out")}
               </Button>
             </div>
           </div>
 
-          {/* 3 Metric Strips */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)]/75 px-3.5 py-2.5">
-              <span className="text-[11px] text-[var(--muted-foreground)]">আজকের খরচ</span>
-              <p className="mt-0.5 text-base font-bold text-[var(--negative)] tabular-nums-bn">
-                {formatTaka(summary.todayExpense)}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)]/75 px-3.5 py-2.5">
-              <span className="text-[11px] text-[var(--muted-foreground)]">এই মাসে আয়</span>
-              <p className="mt-0.5 text-base font-bold text-[var(--positive)] tabular-nums-bn">
-                {formatTaka(summary.monthIncome)}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)]/75 px-3.5 py-2.5">
-              <span className="text-[11px] text-[var(--muted-foreground)]">এই মাসে মোট খরচ</span>
-              <p className="mt-0.5 text-base font-bold tabular-nums-bn">
-                {formatTaka(summary.monthExpense)}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)]/75 px-3.5 py-2.5">
-              <span className="text-[11px] text-[var(--muted-foreground)]">
-                {overallBudgetStatus ? "মাসিক বাজেট বাকি" : "এই মাসে নিট"}
+          {/* Slim 3-column summary row */}
+          <div className="grid grid-cols-3 divide-x divide-[var(--border)]/70 rounded-2xl border border-[var(--border)]/70 bg-[var(--background)]/75 py-2.5 text-center">
+            <div className="px-2">
+              <span className="block text-[11px] text-[var(--muted-foreground)]">
+                {t("আজ খরচ", "Today")}
               </span>
-              <p
-                className={`mt-0.5 text-base font-bold tabular-nums-bn ${
-                  overallBudgetStatus
-                    ? overallBudgetStatus.remaining < 0
+              <span className="text-sm font-bold text-[var(--negative)] tabular-nums-bn">
+                {showTaka(summary.todayExpense)}
+              </span>
+            </div>
+            <div className="px-2">
+              <span className="block text-[11px] text-[var(--muted-foreground)]">
+                {t("মাসে আয়", "Income")}
+              </span>
+              <span className="text-sm font-bold text-[var(--positive)] tabular-nums-bn">
+                {showTaka(summary.monthIncome)}
+              </span>
+            </div>
+            <div className="px-2">
+              <span className="block text-[11px] text-[var(--muted-foreground)]">
+                {t("মাসে খরচ", "Expense")}
+              </span>
+              <span className="text-sm font-bold tabular-nums-bn">
+                {showTaka(summary.monthExpense)}
+              </span>
+            </div>
+          </div>
+
+          {/* Subtle 1-line budget bar if configured */}
+          {overallBudgetStatus && (
+            <button
+              type="button"
+              onClick={onGoToPlanner}
+              className="block w-full text-left space-y-1 cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--muted-foreground)] font-medium">
+                  {t("মাসিক বাজেট", "Monthly Budget")} ({toBanglaNumber(overallBudgetStatus.pct)}%)
+                </span>
+                <span
+                  className={`font-bold tabular-nums-bn ${
+                    overallBudgetStatus.remaining < 0
                       ? "text-[var(--negative)]"
                       : "text-[var(--positive)]"
-                    : summary.monthNet >= 0
-                      ? "text-[var(--positive)]"
-                      : "text-[var(--negative)]"
-                }`}
-              >
-                {overallBudgetStatus
-                  ? formatTaka(overallBudgetStatus.remaining)
-                  : formatTaka(summary.monthNet, { showPlus: true })}
-              </p>
-            </div>
-          </div>
+                  }`}
+                >
+                  {t("বাকি", "Left")} {showTaka(overallBudgetStatus.remaining)}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--secondary)]">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    overallBudgetStatus.remaining < 0 ? "bg-[var(--negative)]" : "bg-[var(--primary)]"
+                  }`}
+                  style={{ width: `${Math.min(100, overallBudgetStatus.pct)}%` }}
+                />
+              </div>
+            </button>
+          )}
         </CardContent>
       </Card>
 
-      {/* First-time Onboarding Banner */}
-      {!hasAnyData && (
-        <Card className="border-dashed">
-          <CardContent className="flex flex-col items-center justify-between gap-4 p-6 text-center sm:flex-row sm:text-left">
-            <div className="space-y-1">
-              <h2 className="text-lg font-bold">আপনার দৈনিক পকেট ও টাকা ভাঙানোর হিসাব শুরু করুন</h2>
-              <p className="text-xs text-[var(--muted-foreground)] max-w-xl">
-                প্রথমে ওয়ালেটগুলোতে হাতে বা বিকাশ/ব্যাংকে কত টাকা আছে তা সেট করুন, অথবা ১ ক্লিকে নমুনা হিসাব লোড করে পুরো অ্যাপটি দেখে নিন।
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-center gap-2 shrink-0">
-              <Button type="button" onClick={onOpenWallets}>
-                <Settings2 className="h-4 w-4" />
-                ওয়ালেট ব্যালেন্স সেট করুন
-              </Button>
-              <Button type="button" variant="outline" onClick={() => void onLoadSamplePersonal()}>
-                <Sparkles className="h-4 w-4" />
-                নমুনা হিসাব দেখুন
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Multi-Wallet Strip */}
+      {/* Clean Wallets Section */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-[var(--muted-foreground)]">
-            ওয়ালেট অনুযায়ী ব্যালেন্স (ফিল্টার করতে ট্যাপ করুন)
-          </h2>
-          <div className="flex items-center gap-2">
-            {selectedWalletFilter !== "all" && (
-              <button
-                type="button"
-                onClick={() => setSelectedWalletFilter("all")}
-                className="text-xs font-bold text-[var(--primary)] hover:underline cursor-pointer"
-              >
-                সব ওয়ালেট দেখুন
-              </button>
-            )}
-            <Button type="button" size="sm" variant="outline" onClick={onOpenWallets} className="h-8 text-xs">
+          <h2 className="text-sm font-bold">{t("ওয়ালেটসমূহ", "Wallets")}</h2>
+          <div className="flex items-center gap-1.5">
+            <Button type="button" size="sm" variant="ghost" onClick={onOpenQuickBalance} className="h-8 text-xs">
+              <Wallet className="h-3.5 w-3.5" />
+              {t("ব্যালেন্স মেলান", "Set Balance")}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={onOpenWallets} className="h-8 text-xs">
               <Settings2 className="h-3.5 w-3.5" />
-              ওয়ালেট ম্যানেজ
+              {t("ম্যানেজ", "Manage")}
             </Button>
           </div>
         </div>
 
-        <div className="flex gap-3 overflow-x-auto scrollbar-none pb-1">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {summary.wallets.map(({ wallet, balance }) => {
-            const meta = getWalletTypeMeta(wallet.type);
-            const Icon = meta.icon;
-            const active = selectedWalletFilter === wallet.id;
+            const wMeta = getWalletTypeMeta(wallet.type);
+            const WIcon = wMeta.icon;
+            const selected = selectedWalletFilter === wallet.id;
             return (
               <button
                 key={wallet.id}
                 type="button"
-                onClick={() => setSelectedWalletFilter(active ? "all" : wallet.id)}
-                className={`flex min-w-[168px] shrink-0 flex-col gap-2 rounded-3xl border p-3.5 text-left transition-all cursor-pointer ${
-                  active
+                onClick={() => setSelectedWalletFilter((cur) => (cur === wallet.id ? "all" : wallet.id))}
+                className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+                  selected
                     ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm"
-                    : "border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)]/55"
+                    : "border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)]/45"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
                   <span
-                    className={`flex h-8 w-8 items-center justify-center rounded-xl ${
-                      active ? "bg-white/20 text-white" : `${meta.accentBg} ${meta.accentText}`
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${
+                      selected ? "bg-white/20 text-white" : `${wMeta.accentBg} ${wMeta.accentText}`
                     }`}
                   >
-                    <Icon className="h-4 w-4" />
+                    <WIcon className="h-3.5 w-3.5" />
                   </span>
-                  <span
-                    className={`text-[10px] font-semibold uppercase tracking-wide ${
-                      active ? "text-white/80" : "text-[var(--muted-foreground)]"
-                    }`}
-                  >
-                    {meta.label.split(" ")[0]}
-                  </span>
+                  <span className="truncate text-xs font-semibold">{wallet.name}</span>
                 </div>
-                <div>
-                  <p className="text-xs font-semibold truncate">{wallet.name}</p>
-                  <p className="text-lg font-bold tabular-nums-bn">{formatTaka(balance)}</p>
-                </div>
+                <p className="mt-2 text-base font-bold tabular-nums-bn truncate">
+                  {showTaka(balance)}
+                </p>
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* Active & Recent Money Breakdowns ("কত ভাঙলাম & কোন কাজে গেল") */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-bold flex items-center gap-2">
+      {/* Active Breakdowns (Compact) */}
+      {activeBreakdowns.length > 0 && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold">
               <Layers className="h-4 w-4 text-[var(--primary)]" />
-              টাকা ও নোট ভাঙানোর হিসাব (কোন কাজে কত ভাঙলাম)
+              {t("চলমান টাকা ভাঙানো", "Active Breakdowns")}
             </h2>
-            <p className="text-xs text-[var(--muted-foreground)]">
-              বিকাশ ক্যাশ-আউট বা বড় নোট ভেঙে কিসে কিসে খরচ হলো এবং হাতে কত বাকি আছে তা দেখুন।
-            </p>
+            {activeBreakdowns.length > 2 && (
+              <button
+                type="button"
+                onClick={() => setShowAllBreakdowns((v) => !v)}
+                className="text-xs font-semibold text-[var(--primary)] cursor-pointer hover:underline"
+              >
+                {showAllBreakdowns
+                  ? t("কম দেখুন", "Show less")
+                  : `${t("সব দেখুন", "Show all")} (${toBanglaNumber(activeBreakdowns.length)})`}
+              </button>
+            )}
           </div>
-          <Button type="button" size="sm" variant="secondary" onClick={onOpenNewBreakdown}>
-            <Plus className="h-4 w-4" />
-            নতুন ভাঙানো
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {visibleBreakdowns.map((item) => (
+              <Card key={item.batch.id} className="hover:border-[var(--primary)]/40 transition-colors">
+                <CardContent className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onInspectBreakdown(item)}
+                      className="text-left min-w-0 flex-1 cursor-pointer"
+                    >
+                      <p className="text-sm font-bold truncate">{item.batch.title}</p>
+                      <p className="text-[11px] text-[var(--muted-foreground)] tabular-nums-bn">
+                        {t("ভাঙা", "Total")}: {showTaka(item.batch.initial_amount)} · {t("খরচ", "Spent")}:{" "}
+                        {showTaka(item.spentTotal)}
+                      </p>
+                    </button>
+                    <Badge
+                      variant={item.remaining < 0 ? "negative" : "positive"}
+                      className="shrink-0 tabular-nums-bn"
+                    >
+                      {t("বাকি", "Left")} {showTaka(item.remaining)}
+                    </Badge>
+                  </div>
+
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--secondary)]">
+                    <div
+                      className={`h-full rounded-full ${
+                        item.remaining < 0 ? "bg-[var(--negative)]" : "bg-[var(--primary)]"
+                      }`}
+                      style={{ width: `${Math.min(100, item.usedPercent)}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <button
+                      type="button"
+                      onClick={() => onInspectBreakdown(item)}
+                      className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium cursor-pointer"
+                    >
+                      {t("বিস্তারিত / এডিট", "Details / Edit")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAddExpenseToBreakdown(item.batch.id, item.batch.target_wallet_id)}
+                      className="inline-flex items-center gap-1 font-bold text-[var(--primary)] cursor-pointer hover:underline"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {t("খরচ যোগ", "Add Expense")}
+                    </button>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Clean Search + Collapsible Filter Transactions */}
+      <section className="space-y-3">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t("লেনদেন খুঁজুন…", "Search transactions…")}
+              className="h-10 pl-9 text-sm"
+            />
+          </div>
+          <Button
+            type="button"
+            variant={filtersOpen || activeFilterCount > 0 ? "default" : "outline"}
+            onClick={() => setFiltersOpen((v) => !v)}
+            className="h-10 shrink-0"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            <span>{t("ফিল্টার", "Filter")}</span>
+            {activeFilterCount > 0 && (
+              <span className="ml-0.5 rounded-full bg-white/25 px-1.5 text-[11px]">
+                {toBanglaNumber(activeFilterCount)}
+              </span>
+            )}
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${filtersOpen ? "rotate-180" : ""}`} />
           </Button>
         </div>
 
-        {breakdowns.length === 0 ? (
+        {filtersOpen && (
           <Card>
-            <CardContent className="flex flex-col items-center justify-between gap-3 p-5 text-center sm:flex-row sm:text-left">
-              <div className="text-xs text-[var(--muted-foreground)]">
-                যেমন: “বিকাশ থেকে ৫,০০০ ক্যাশ-আউট করলাম” বা “১,০০০ টাকার নোট ভাঙলাম” — এগুলো আলাদা ট্র্যাক করলে সহজেই বোঝা যায় কোন খাতে কত গেল।
+            <CardContent className="p-4 space-y-3 text-xs">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <span className="font-semibold text-[var(--muted-foreground)]">
+                    {t("ধরন", "Type")}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: "all", label: t("সব", "All") },
+                        { id: "expense", label: t("খরচ", "Expense") },
+                        { id: "income", label: t("আয়", "Income") },
+                        { id: "transfer", label: t("ট্রান্সফার", "Transfer") },
+                      ] as const
+                    ).map((k) => (
+                      <button
+                        key={k.id}
+                        type="button"
+                        onClick={() => setKindFilter(k.id)}
+                        className={`rounded-full border px-2.5 py-1 font-semibold cursor-pointer ${
+                          kindFilter === k.id
+                            ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
+                            : "border-[var(--border)] bg-[var(--background)]"
+                        }`}
+                      >
+                        {k.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="font-semibold text-[var(--muted-foreground)]">
+                    {t("ক্যাটাগরি", "Category")}
+                  </span>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="h-9 w-full rounded-xl border border-[var(--input)] bg-[var(--background)] px-2.5 text-xs font-medium"
+                  >
+                    <option value="all">{t("সব ক্যাটাগরি", "All categories")}</option>
+                    {filterCategories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="font-semibold text-[var(--muted-foreground)]">
+                    {t("সময়কাল", "Date Range")}
+                  </span>
+                  <select
+                    value={datePreset}
+                    onChange={(e) => setDatePreset(e.target.value as DatePreset)}
+                    className="h-9 w-full rounded-xl border border-[var(--input)] bg-[var(--background)] px-2.5 text-xs font-medium"
+                  >
+                    <option value="all">{t("সব তারিখ", "All time")}</option>
+                    <option value="today">{t("আজ", "Today")}</option>
+                    <option value="week">{t("গত ৭ দিন", "Last 7 days")}</option>
+                    <option value="month">{t("এই মাস", "This month")}</option>
+                    <option value="prev_month">{t("গত মাস", "Last month")}</option>
+                    <option value="custom">{t("কাস্টম তারিখ", "Custom range")}</option>
+                  </select>
+                </div>
               </div>
-              <Button type="button" size="sm" variant="outline" onClick={onOpenNewBreakdown} className="shrink-0">
-                প্রথম ভাঙানো হিসাব খুলুন
-              </Button>
+
+              {datePreset === "custom" && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <Input
+                    type="date"
+                    value={customFrom}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                  <Input
+                    type="date"
+                    value={customTo}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                </div>
+              )}
+
+              {activeFilterCount > 0 && (
+                <div className="flex justify-end">
+                  <Button type="button" size="sm" variant="ghost" onClick={clearFilters} className="h-8 text-xs">
+                    <X className="h-3.5 w-3.5" />
+                    {t("ফিল্টার রিসেট", "Clear filters")}
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {[...activeBreakdowns, ...closedBreakdowns.slice(0, 2)].map((item) => {
-              const { batch, targetWalletName, spentTotal, remaining, usedPercent, linkedExpenses } =
-                item;
-              return (
-                <Card key={batch.id} className={batch.status === "closed" ? "opacity-75" : ""}>
-                  <CardContent className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onInspectBreakdown(item)}
-                        className="text-left min-w-0 cursor-pointer hover:underline"
-                      >
-                        <p className="font-bold text-sm truncate">{batch.title}</p>
-                        <p className="text-[11px] text-[var(--muted-foreground)]">
-                          {formatBanglaDate(batch.created_on, "short")} · {targetWalletName} ·{" "}
-                          {toBanglaNumber(linkedExpenses.length)}টি খরচ
-                        </p>
-                      </button>
-                      <Badge variant={batch.status === "active" ? "positive" : "outline"}>
-                        {batch.status === "active" ? "বাকি ট্র্যাকিং" : "সম্পন্ন"}
-                      </Badge>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs tabular-nums-bn">
-                        <span>
-                          ভাঙা: <strong>{formatTaka(batch.initial_amount)}</strong> · খরচ:{" "}
-                          <strong>{formatTaka(spentTotal)}</strong>
-                        </span>
-                        <span
-                          className={`font-bold ${
-                            remaining < 0 ? "text-[var(--negative)]" : "text-[var(--positive)]"
-                          }`}
-                        >
-                          বাকি {formatTaka(remaining)}
-                        </span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--secondary)]">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            remaining < 0 ? "bg-[var(--negative)]" : "bg-[var(--primary)]"
-                          }`}
-                          style={{ width: `${Math.min(100, usedPercent)}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-8 text-xs"
-                        onClick={() => onInspectBreakdown(item)}
-                      >
-                        বিস্তারিত দেখুন
-                      </Button>
-                      {batch.status === "active" && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="h-8 text-xs"
-                          onClick={() => onAddExpenseToBreakdown(batch.id, batch.target_wallet_id)}
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          এখান থেকে খরচ লিখুন
-                        </Button>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
         )}
-      </section>
 
-      {/* Transactions Ledger + Search & Filter */}
-      <section className="space-y-3">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-base font-bold">
-            আয়, খরচ ও ভাঙানোর তালিকা ({toBanglaNumber(filteredTxs.length)})
-          </h2>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: "all", label: "সব" },
-                { id: "expense", label: "খরচ" },
-                { id: "income", label: "আয়" },
-                { id: "transfer", label: "ট্রান্সফার" },
-              ] as const
-            ).map((k) => (
-              <button
-                key={k.id}
-                type="button"
-                onClick={() => setKindFilter(k.id)}
-                className={`rounded-full border px-3 py-1 text-xs font-semibold cursor-pointer ${
-                  kindFilter === k.id
-                    ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
-                    : "border-[var(--border)] bg-[var(--card)]"
-                }`}
-              >
-                {k.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
-          <Input
-            placeholder="কিসের খরচ, কাজের বিবরণ বা নোট খুঁজুন…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-10 pr-9"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              aria-label="খোঁজা মুছুন"
-              onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-
-        {groupedTxs.length === 0 ? (
+        {/* Empty State or Clean Grouped Rows */}
+        {!hasAnyData ? (
           <Card>
-            <CardContent className="p-8 text-center space-y-3">
+            <CardContent className="flex flex-col items-center justify-center py-14 px-6 text-center space-y-4">
+              <div className="flex h-14 w-14 items-center justify-center rounded-3xl bg-[var(--secondary)] text-[var(--primary)]">
+                <Wallet className="h-7 w-7" />
+              </div>
+              <div className="space-y-1 max-w-sm">
+                <h2 className="text-lg font-bold">
+                  {t("পকেটের হিসাব শুরু করুন", "Start tracking your pocket")}
+                </h2>
+                <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                  {t(
+                    "হাতে কত টাকা আছে লিখুন অথবা নমুনা হিসাব লোড করে এক নজরে সব ফিচার দেখে নিন।",
+                    "Enter your balance or load sample data to explore quickly."
+                  )}
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2.5">
+                <Button type="button" onClick={onOpenQuickBalance}>
+                  <Wallet className="h-4 w-4" />
+                  {t("বর্তমান টাকা লিখুন", "Set Current Balance")}
+                </Button>
+                <Button type="button" variant="secondary" onClick={() => void onLoadSamplePersonal()}>
+                  <Sparkles className="h-4 w-4" />
+                  {t("নমুনা হিসাব দেখুন", "Load Sample")}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ) : groupedTxs.length === 0 ? (
+          <Card>
+            <CardContent className="py-10 text-center space-y-2">
               <p className="text-sm font-medium text-[var(--muted-foreground)]">
-                কোনো লেনদেন পাওয়া যায়নি।
+                {t("কোনো লেনদেন পাওয়া যায়নি।", "No matching transactions.")}
               </p>
-              <Button type="button" size="sm" onClick={() => onAddTx("expense")}>
-                <Plus className="h-4 w-4" />
-                প্রথম খরচ যোগ করুন
-              </Button>
+              {activeFilterCount > 0 && (
+                <Button type="button" size="sm" variant="outline" onClick={clearFilters}>
+                  {t("ফিল্টার সরান", "Clear filters")}
+                </Button>
+              )}
             </CardContent>
           </Card>
         ) : (
           <div className="space-y-4">
             {groupedTxs.map((group) => (
-              <Card key={group.date} className="overflow-hidden">
-                <div className="flex items-center justify-between border-b border-[var(--border)]/70 bg-[var(--secondary)]/55 px-4 py-2.5 text-xs">
-                  <span className="font-bold">{formatBanglaDate(group.date, "long")}</span>
-                  <span className="font-semibold text-[var(--muted-foreground)] tabular-nums-bn">
-                    খরচ: {formatTaka(group.totalSpent)}
-                  </span>
+              <div key={group.date} className="space-y-1.5">
+                <div className="flex items-center justify-between px-1 text-xs font-semibold text-[var(--muted-foreground)]">
+                  <span>{formatBanglaDate(group.date, "long")}</span>
+                  {group.totalSpent > 0 && (
+                    <span className="tabular-nums-bn text-[var(--negative)]">
+                      -{showTaka(group.totalSpent)}
+                    </span>
+                  )}
                 </div>
-                <div className="divide-y divide-[var(--border)]/60">
-                  {group.items.map((tx) => {
-                    const cat = getPersonalCategoryMeta(tx.category);
-                    const CatIcon = cat.icon;
-                    const fromW = walletMap.get(tx.wallet_id)?.name ?? "ওয়ালেট";
-                    const toW = tx.to_wallet_id ? (walletMap.get(tx.to_wallet_id)?.name ?? "ওয়ালেট") : null;
-                    const batchTitle = tx.breakdown_id ? breakdownMap.get(tx.breakdown_id)?.title : null;
 
-                    return (
-                      <div
-                        key={tx.id}
-                        className="flex flex-col gap-2.5 p-4 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="flex items-start gap-3 min-w-0">
-                          <span
-                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${cat.badgeBg} ${cat.badgeText}`}
-                          >
-                            {tx.kind === "transfer" ? (
-                              <ArrowLeftRight className="h-5 w-5" />
-                            ) : (
-                              <CatIcon className="h-5 w-5" />
-                            )}
-                          </span>
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <p className="font-semibold text-sm break-words">{tx.title}</p>
-                              <Badge variant="outline" className="text-[10px] px-2 py-0">
-                                {cat.label}
-                              </Badge>
-                              {batchTitle && (
-                                <Badge variant="positive" className="text-[10px] px-2 py-0">
-                                  {batchTitle}
-                                </Badge>
+                <Card className="overflow-hidden">
+                  <div className="divide-y divide-[var(--border)]/55">
+                    {group.items.map((tx) => {
+                      const cat = getPersonalCategoryMeta(tx.category, customCategories);
+                      const CatIcon = cat.icon;
+                      const walletName = walletMap.get(tx.wallet_id)?.name ?? "ওয়ালেট";
+                      const toWalletName = tx.to_wallet_id
+                        ? (walletMap.get(tx.to_wallet_id)?.name ?? "")
+                        : "";
+                      const batchName = tx.breakdown_id
+                        ? breakdownMap.get(tx.breakdown_id)?.title
+                        : null;
+
+                      return (
+                        <div
+                          key={tx.id}
+                          className="group flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--secondary)]/30 transition-colors"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <span
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${cat.badgeBg} ${cat.badgeText}`}
+                            >
+                              {tx.kind === "income" ? (
+                                <ArrowDownLeft className="h-4 w-4 text-emerald-700" />
+                              ) : tx.kind === "transfer" ? (
+                                <ArrowLeftRight className="h-4 w-4 text-sky-700" />
+                              ) : (
+                                <CatIcon className="h-4 w-4" />
                               )}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--muted-foreground)]">
-                              <span>
-                                {tx.kind === "transfer" && toW ? `${fromW} → ${toW}` : fromW}
-                              </span>
-                              {tx.purpose && <span>· কাজের বিবরণ: {tx.purpose}</span>}
-                              {tx.fee_amount > 0 && (
-                                <span className="text-[var(--negative)]">
-                                  · চার্জ {formatTaka(tx.fee_amount)}
-                                </span>
-                              )}
-                            </div>
-                            {tx.note && (
-                              <p className="text-xs text-[var(--muted-foreground)]/90 italic">
-                                “{tx.note}”
+                            </span>
+
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold truncate">
+                                {tx.title}
                               </p>
-                            )}
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {tx.foreign_amount && tx.foreign_currency && (
-                                <Badge variant="outline" className="text-[10px] tabular-nums-bn">
-                                  {toBanglaNumber(tx.foreign_amount)} {tx.foreign_currency}
-                                </Badge>
-                              )}
-                              {tx.receipt_id && (
-                                <button
-                                  type="button"
-                                  onClick={() => void openReceiptPreview(tx)}
-                                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--secondary)]/75 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--primary)] cursor-pointer"
-                                >
-                                  <ImageIcon className="h-3 w-3" />
-                                  রসিদ দেখুন
-                                </button>
-                              )}
+                              <p className="text-[11px] text-[var(--muted-foreground)] truncate">
+                                {tx.kind === "transfer" && toWalletName
+                                  ? `${walletName} → ${toWalletName}`
+                                  : `${walletName} · ${cat.label}`}
+                                {batchName ? ` · ${batchName}` : ""}
+                                {tx.fee_amount > 0 ? ` · চার্জ ${showTaka(tx.fee_amount)}` : ""}
+                              </p>
                             </div>
                           </div>
-                        </div>
 
-                        <div className="flex items-center justify-between gap-3 sm:justify-end shrink-0">
-                          <span
-                            className={`inline-flex items-center gap-1 text-base font-bold tabular-nums-bn ${
-                              tx.kind === "income"
-                                ? "text-[var(--positive)]"
-                                : tx.kind === "transfer"
-                                  ? "text-[var(--primary)]"
-                                  : "text-[var(--foreground)]"
-                            }`}
-                          >
-                            {tx.kind === "income" ? (
-                              <ArrowDownLeft className="h-4 w-4" />
-                            ) : tx.kind === "expense" ? (
-                              <ArrowUpRight className="h-4 w-4 text-[var(--negative)]" />
-                            ) : null}
-                            {tx.kind === "income"
-                              ? formatTaka(tx.amount, { showPlus: true })
-                              : tx.kind === "expense"
-                                ? `-${formatTaka(tx.amount)}`
-                                : formatTaka(tx.amount)}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="text-right">
+                              <p
+                                className={`text-sm font-bold tabular-nums-bn ${
+                                  tx.kind === "income"
+                                    ? "text-[var(--positive)]"
+                                    : tx.kind === "transfer"
+                                      ? "text-[var(--primary)]"
+                                      : "text-[var(--foreground)]"
+                                }`}
+                              >
+                                {tx.kind === "income" ? (
+                                  showTaka(tx.amount, { showPlus: true })
+                                ) : tx.kind === "expense" ? (
+                                  `-${showTaka(tx.amount + tx.fee_amount)}`
+                                ) : (
+                                  showTaka(tx.amount)
+                                )}
+                              </p>
+                            </div>
 
-                          <div className="flex items-center gap-1">
+                            {tx.receipt_id && (
+                              <button
+                                type="button"
+                                aria-label="রসিদ দেখুন"
+                                onClick={() => void openReceiptPreview(tx)}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--primary)] hover:bg-[var(--secondary)] cursor-pointer"
+                              >
+                                <ImageIcon className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
-                              title="একই লেনদেন আবার যোগ"
-                              aria-label={`${tx.title} আবার যোগ`}
+                              aria-label="কপি করুন"
                               onClick={() => onDuplicateTx(tx)}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
+                              className="hidden sm:inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
                             >
                               <Copy className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
-                              aria-label={`${tx.title} সম্পাদনা`}
+                              aria-label="সম্পাদনা"
                               onClick={() => onEditTx(tx)}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
                             >
-                              <Pencil className="h-4 w-4" />
+                              <Pencil className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
-                              aria-label={`${tx.title} মুছুন`}
+                              aria-label="মুছুন"
                               onClick={() => setDeletingTx(tx)}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--negative-bg)] hover:text-[var(--negative)] cursor-pointer"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--negative-bg)] hover:text-[var(--negative)] cursor-pointer"
                             >
-                              <Trash2 className="h-4 w-4" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </Card>
+                      );
+                    })}
+                  </div>
+                </Card>
+              </div>
             ))}
           </div>
         )}
       </section>
 
-      <ConfirmDialog
-        open={Boolean(deletingTx)}
-        onOpenChange={(val) => !val && setDeletingTx(null)}
-        title="লেনদেনটি মুছে ফেলবেন?"
-        description={
-          deletingTx
-            ? `“${deletingTx.title}” (${formatTaka(deletingTx.amount)}) মুছে ফেললে ওয়ালেট ব্যালেন্স অটো আপডেট হয়ে যাবে।`
-            : ""
-        }
-        loading={deleting}
-        onConfirm={handleConfirmDelete}
-      />
-
       <ResponsiveSheet
         open={Boolean(viewingReceipt)}
-        onOpenChange={(val) => !val && setViewingReceipt(null)}
-        title={viewingReceipt ? `রসিদ — ${viewingReceipt.title}` : "রসিদ"}
+        onOpenChange={(o) => !o && setViewingReceipt(null)}
+        title={viewingReceipt?.title ?? "রসিদ"}
+        maxWidthClass="sm:max-w-lg"
       >
         {viewingReceipt?.src ? (
           <img
             src={viewingReceipt.src}
-            alt={viewingReceipt.title}
-            className="mx-auto max-h-[65vh] w-auto rounded-2xl border border-[var(--border)] object-contain"
+            alt="রসিদের ছবি"
+            className="w-full rounded-2xl border border-[var(--border)] object-contain max-h-[65vh]"
           />
         ) : (
-          <p className="py-8 text-center text-sm text-[var(--muted-foreground)]">
-            রসিদের ছবি পাওয়া যায়নি।
+          <p className="py-10 text-center text-sm text-[var(--muted-foreground)]">
+            রসিদ লোড হচ্ছে…
           </p>
         )}
       </ResponsiveSheet>
+
+      <ConfirmDialog
+        open={Boolean(deletingTx)}
+        onOpenChange={(o) => !o && setDeletingTx(null)}
+        title="লেনদেনটি মুছে ফেলবেন?"
+        description={`“${deletingTx?.title ?? ""}” মুছে ফেলা হবে (মুছলে ৫ সেকেন্ডের মধ্যে ফিরিয়ে আনতে পারবেন)।`}
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

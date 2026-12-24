@@ -9,14 +9,26 @@ import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 
 export type ToastVariant = "success" | "error" | "info";
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
+export interface ToastOptions {
+  variant?: ToastVariant;
+  action?: ToastAction;
+  durationMs?: number;
+}
+
 interface ToastItem {
   id: number;
   message: string;
   variant: ToastVariant;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  showToast: (message: string, variant?: ToastVariant) => void;
+  showToast: (message: string, variantOrOptions?: ToastVariant | ToastOptions) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -31,12 +43,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const showToast = useCallback(
-    (message: string, variant: ToastVariant = "success") => {
+    (message: string, variantOrOptions: ToastVariant | ToastOptions = "success") => {
+      const opts: ToastOptions =
+        typeof variantOrOptions === "string" ? { variant: variantOrOptions } : variantOrOptions;
+      const variant = opts.variant ?? "success";
+      const durationMs = opts.durationMs ?? (opts.action ? 5500 : 3200);
       const id = nextToastId++;
-      setToasts((prev) => [...prev.slice(-2), { id, message, variant }]);
+      setToasts((prev) => [...prev.slice(-2), { id, message, variant, action: opts.action }]);
       window.setTimeout(() => {
         dismiss(id);
-      }, 3200);
+      }, durationMs);
     },
     [dismiss]
   );
@@ -66,20 +82,34 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div
               key={toast.id}
               role="status"
-              className={`pointer-events-auto flex w-full max-w-sm items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-lg ${colors}`}
+              className={`pointer-events-auto flex w-full max-w-sm items-center justify-between gap-2.5 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-lg ${colors}`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="text-[var(--foreground)] break-words">{toast.message}</span>
               </div>
-              <button
-                type="button"
-                aria-label="বিজ্ঞপ্তি বন্ধ করুন"
-                onClick={() => dismiss(toast.id)}
-                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {toast.action && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void toast.action?.onClick();
+                      dismiss(toast.id);
+                    }}
+                    className="rounded-lg bg-[var(--primary)] px-2.5 py-1 text-xs font-bold text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer"
+                  >
+                    {toast.action.label}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="বিজ্ঞপ্তি বন্ধ করুন"
+                  onClick={() => dismiss(toast.id)}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           );
         })}

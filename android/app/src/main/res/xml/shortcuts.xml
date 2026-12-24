@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_expense"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_expense"
+        android:shortcutLongLabel="@string/shortcut_expense">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.bhromonkhata.app"
+            android:targetClass="com.bhromonkhata.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_trips"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_trips"
+        android:shortcutLongLabel="@string/shortcut_trips">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.bhromonkhata.app"
+            android:targetClass="com.bhromonkhata.app.MainActivity" />
+    </shortcut>
+</shortcuts>

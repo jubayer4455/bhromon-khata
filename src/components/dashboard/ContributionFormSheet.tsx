@@ -12,12 +12,13 @@ import {
 } from "@/components/ui/select";
 import { formatTaka, parsePositiveAmount, todayIsoDate } from "@/lib/format";
 import { validateContributionInput } from "@/lib/validation";
-import type { TripContribution, TripFriend } from "@/types/database";
+import type { PersonalWallet, TripContribution, TripFriend } from "@/types/database";
 
 interface ContributionFormSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   friends: TripFriend[];
+  wallets?: PersonalWallet[];
   editingContribution?: TripContribution | null;
   onOpenAddFriend: () => void;
   onSave: (input: {
@@ -26,6 +27,7 @@ interface ContributionFormSheetProps {
     amount: number;
     received_on: string;
     note: string | null;
+    wallet_id?: string | null;
   }) => Promise<void>;
 }
 
@@ -35,6 +37,7 @@ export function ContributionFormSheet({
   open,
   onOpenChange,
   friends,
+  wallets = [],
   editingContribution,
   onOpenAddFriend,
   onSave,
@@ -43,6 +46,7 @@ export function ContributionFormSheet({
   const [amountInput, setAmountInput] = useState("");
   const [receivedOn, setReceivedOn] = useState(todayIsoDate());
   const [note, setNote] = useState("");
+  const [walletId, setWalletId] = useState<string>("none");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -54,11 +58,13 @@ export function ContributionFormSheet({
       setAmountInput(String(editingContribution.amount));
       setReceivedOn(editingContribution.received_on);
       setNote(editingContribution.note ?? "");
+      setWalletId(editingContribution.wallet_id ?? "none");
     } else {
       setFriendId(friends[0]?.id ?? "");
       setAmountInput("");
       setReceivedOn(todayIsoDate());
       setNote("");
+      setWalletId("none");
     }
   }, [open, editingContribution, friends]);
 
@@ -91,6 +97,7 @@ export function ContributionFormSheet({
         amount,
         received_on: receivedOn,
         note: note.trim() || null,
+        wallet_id: walletId !== "none" ? walletId : null,
       });
       onOpenChange(false);
     } catch (err) {
@@ -190,6 +197,25 @@ export function ContributionFormSheet({
               />
             </div>
           </div>
+
+          {wallets.length > 0 && (
+            <div className="space-y-1.5">
+              <Label>আমার পকেট ওয়ালেট থেকেও কাটুন (ঐচ্ছিক)</Label>
+              <Select value={walletId} onValueChange={setWalletId}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">পকেট ওয়ালেটে পরিবর্তন করবেন না</SelectItem>
+                  {wallets.map((w) => (
+                    <SelectItem key={w.id} value={w.id}>
+                      {w.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="contrib-note">নোট (ঐচ্ছিক)</Label>

@@ -1,6 +1,7 @@
 import { BrowserRouter, HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { PinLockGate } from "@/components/PinLockGate";
+import { PreferencesProvider } from "@/contexts/PreferencesContext";
 import { ToastProvider } from "@/contexts/ToastContext";
 import { isNativeAndroidApp } from "@/lib/app-info";
 import { queryClient } from "@/lib/query-client";
@@ -14,8 +15,9 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <Router>
+      <PreferencesProvider>
+        <ToastProvider>
+          <Router>
           <Routes>
             <Route
               path="/"
@@ -40,8 +42,9 @@ export function App() {
             <Route path="/share" element={<ShareViewPage />} />
             <Route path="*" element={<Navigate to={isAndroid ? "/dashboard" : "/"} replace />} />
           </Routes>
-        </Router>
-      </ToastProvider>
+          </Router>
+        </ToastProvider>
+      </PreferencesProvider>
     </QueryClientProvider>
   );
 }

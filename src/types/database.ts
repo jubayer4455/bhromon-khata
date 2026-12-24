@@ -49,6 +49,8 @@ export interface TripExpense {
   foreign_amount?: number | null;
   foreign_currency?: string | null;
   exchange_rate?: number | null;
+  wallet_id?: string | null;
+  linked_personal_tx_id?: string | null;
   created_at: string;
 }
 
@@ -69,6 +71,8 @@ export interface TripContribution {
   amount: number;
   received_on: string;
   note: string | null;
+  wallet_id?: string | null;
+  linked_personal_tx_id?: string | null;
   created_at: string;
 }
 
@@ -141,7 +145,16 @@ export type PersonalCategory =
   | "freelance"
   | "gift"
   | "cashout"
-  | "other";
+  | "other"
+  | (string & {});
+
+export interface CustomCategory {
+  id: string;
+  label: string;
+  kind: "expense" | "income";
+  color: string;
+  created_at: string;
+}
 
 export interface PersonalWallet {
   id: string;
@@ -182,6 +195,11 @@ export interface PersonalTransaction {
   foreign_amount?: number | null;
   foreign_currency?: string | null;
   exchange_rate?: number | null;
+  linked_trip_ref?: {
+    kind: "expense" | "contribution";
+    id: string;
+    tripId: string;
+  } | null;
   created_at: string;
 }
 
@@ -224,6 +242,10 @@ export interface RecurringBill {
   next_due_on: string;
   last_paid_on: string | null;
   active: boolean;
+  bill_type?: "bill" | "emi" | "card";
+  total_installments?: number | null;
+  paid_installments?: number;
+  card_limit?: number | null;
   created_at: string;
 }
 

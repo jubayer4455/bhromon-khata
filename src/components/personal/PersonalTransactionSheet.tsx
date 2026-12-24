@@ -14,6 +14,7 @@ import {
   Loader2,
   Mic,
   MicOff,
+  MessageSquareText,
   Plus,
   Sparkles,
   Trash2,
@@ -42,13 +43,14 @@ import {
 import { compressReceiptImage } from "@/lib/image-compress";
 import { getReceiptImage, saveReceiptImage } from "@/lib/indexed-db";
 import {
-  PERSONAL_EXPENSE_CATEGORIES,
-  PERSONAL_INCOME_CATEGORIES,
+  getAllPersonalCategories,
 } from "@/lib/personal-categories";
 import { calculateCashoutFee } from "@/lib/personal-ledger";
 import { parseQuickPersonalText } from "@/lib/quick-parse";
+import { parseFinancialSms } from "@/lib/sms-parse";
 import { validatePersonalTransactionInput } from "@/lib/validation";
 import type {
+  CustomCategory,
   MoneyBreakdownBatch,
   PersonalCategory,
   PersonalTransaction,
@@ -72,6 +74,7 @@ interface PersonalTransactionSheetProps {
   onOpenChange: (open: boolean) => void;
   wallets: PersonalWallet[];
   activeBreakdowns: MoneyBreakdownBatch[];
+  customCategories?: CustomCategory[];
   initialKind?: PersonalTransactionKind;
   initialBreakdownId?: string | null;
   initialWalletId?: string | null;
@@ -85,6 +88,7 @@ export function PersonalTransactionSheet({
   onOpenChange,
   wallets,
   activeBreakdowns,
+  customCategories = [],
   initialKind = "expense",
   initialBreakdownId = null,
   initialWalletId = null,
@@ -102,6 +106,9 @@ export function PersonalTransactionSheet({
 
   const [quickDraft, setQuickDraft] = useState("");
   const [listening, setListening] = useState(false);
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
+  const [smsOpen, setSmsOpen] = useState(false);
+  const [smsDraft, setSmsDraft] = useState("");
 
   const [kind, setKind] = useState<PersonalTransactionKind>(initialKind);
   const [title, setTitle] = useState("");
@@ -136,6 +143,9 @@ export function PersonalTransactionSheet({
 
     setError(null);
     setQuickDraft("");
+    setSmsOpen(false);
+    setSmsDraft("");
+    setShowMoreOptions(Boolean(editingTx?.note || editingTx?.purpose || editingTx?.receipt_id || editingTx?.foreign_amount));
 
     const sourceTx = editingTx ?? duplicatingTx;
     if (sourceTx) {
@@ -346,8 +356,54 @@ export function PersonalTransactionSheet({
     }
   };
 
-  const categoryList =
-    kind === "income" ? PERSONAL_INCOME_CATEGORIES : PERSONAL_EXPENSE_CATEGORIES;
+  const applySmsText = (raw: string) => {
+    const parsed = parseFinancialSms(raw);
+    if (!parsed) {
+      setError("SMS থেকে টাকার অঙ্ক শনাক্ত করা যায়নি।");
+      return;
+    }
+    setKind(parsed.kind);
+    setTitle(parsed.title);
+    setAmountInput(String(parsed.amount));
+    setFeeInput(parsed.fee > 0 ? String(parsed.fee) : "");
+    setCategory(parsed.category);
+    setNote(parsed.note);
+    const matchedW = wallets.find((w) => w.type === parsed.walletType);
+    if (matchedW) setWalletId(matchedW.id);
+    if (parsed.kind === "transfer") {
+      const cashW = wallets.find((w) => w.type === "cash" && w.id !== matchedW?.id);
+      if (cashW) setToWalletId(cashW.id);
+    }
+    setSmsOpen(false);
+    setSmsDraft("");
+    setShowMoreOptions(true);
+    setError(null);
+    showToast(
+      parsed.suggestBreakdown
+        ? "ক্যাশ-আউট SMS শনাক্ত হয়েছে ✓ (ফর্ম যাচাই করে সেভ করুন)"
+        : "SMS থেকে হিসাব বসানো হয়েছে ✓"
+    );
+  };
+
+  const handlePasteSmsClipboard = async () => {
+    try {
+      if (navigator.clipboard?.readText) {
+        const clip = await navigator.clipboard.readText();
+        if (clip.trim()) {
+          applySmsText(clip);
+          return;
+        }
+      }
+    } catch {
+      // fall through to manual box
+    }
+    setSmsOpen((v) => !v);
+  };
+
+  const categoryList = getAllPersonalCategories(
+    kind === "income" ? "income" : "expense",
+    customCategories
+  );
 
   return (
     <ResponsiveSheet
@@ -396,48 +452,77 @@ export function PersonalTransactionSheet({
           ))}
         </div>
 
-        {/* Quick smart text + Bangla voice input */}
+        {/* Quick smart text + SMS paste + Bangla voice input */}
         {!editingTx && (
-          <div className="rounded-2xl border border-dashed border-[var(--primary)]/40 bg-[var(--secondary)]/45 p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--primary)]">
+          <div className="rounded-2xl border border-dashed border-[var(--primary)]/35 bg-[var(--secondary)]/40 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--primary)]">
               <span className="inline-flex items-center gap-1.5">
                 <Sparkles className="h-3.5 w-3.5" />
-                দ্রুত এক লাইনে লিখুন বা মুখে বলুন
+                দ্রুত এন্ট্রি বা SMS
               </span>
-              {speechSupported && (
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={toggleVoiceInput}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold cursor-pointer ${
-                    listening
-                      ? "bg-rose-600 text-white animate-pulse"
-                      : "bg-[var(--card)] text-[var(--primary)] border border-[var(--border)]"
-                  }`}
+                  onClick={() => void handlePasteSmsClipboard()}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--card)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--primary)] border border-[var(--border)] cursor-pointer hover:bg-[var(--secondary)]"
                 >
-                  {listening ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
-                  {listening ? "শুনছি…" : "ভয়েস ইনপুট"}
+                  <MessageSquareText className="h-3 w-3" />
+                  SMS পেস্ট
                 </button>
-              )}
+                {speechSupported && (
+                  <button
+                    type="button"
+                    onClick={toggleVoiceInput}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold cursor-pointer ${
+                      listening
+                        ? "bg-rose-600 text-white animate-pulse"
+                        : "bg-[var(--card)] text-[var(--primary)] border border-[var(--border)]"
+                    }`}
+                  >
+                    {listening ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
+                    {listening ? "শুনছি…" : "ভয়েস"}
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="flex gap-2">
-              <Input
-                placeholder="যেমন: কাঁচাবাজার ৪৫০ বিকাশ অথবা রিকশা ৫০ ক্যাশ"
-                value={quickDraft}
-                onChange={(e) => setQuickDraft(e.target.value)}
-                onKeyDown={handleQuickKeyDown}
-                className="h-9 text-xs bg-[var(--card)]"
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                className="h-9 shrink-0 px-3 text-xs"
-                onClick={() => applyQuickText(quickDraft)}
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                বসান
-              </Button>
-            </div>
+            {smsOpen ? (
+              <div className="space-y-2">
+                <Textarea
+                  placeholder="bKash / Nagad / Bank SMS এখানে পেস্ট করুন…"
+                  value={smsDraft}
+                  onChange={(e) => setSmsDraft(e.target.value)}
+                  className="min-h-[68px] text-xs bg-[var(--card)]"
+                />
+                <div className="flex justify-end gap-2">
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setSmsOpen(false)} className="h-8 text-xs">
+                    বন্ধ
+                  </Button>
+                  <Button type="button" size="sm" onClick={() => applySmsText(smsDraft)} className="h-8 text-xs">
+                    SMS বিশ্লেষণ করুন
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <Input
+                  placeholder="যেমন: কাঁচাবাজার ৪৫০ বিকাশ"
+                  value={quickDraft}
+                  onChange={(e) => setQuickDraft(e.target.value)}
+                  onKeyDown={handleQuickKeyDown}
+                  className="h-9 text-xs bg-[var(--card)]"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-9 shrink-0 px-3 text-xs"
+                  onClick={() => applyQuickText(quickDraft)}
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  বসান
+                </Button>
+              </div>
+            )}
           </div>
         )}
 
@@ -701,79 +786,93 @@ export function PersonalTransactionSheet({
           </div>
         )}
 
-        {/* Receipt Upload */}
-        <div className="space-y-1.5">
-          <Label>বিল বা রসিদের ছবি (ঐচ্ছিক)</Label>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={compressing}
-              onClick={() => cameraInputRef.current?.click()}
-            >
-              <Camera className="h-3.5 w-3.5" />
-              ক্যামেরা
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={compressing}
-              onClick={() => galleryInputRef.current?.click()}
-            >
-              <ImagePlus className="h-3.5 w-3.5" />
-              গ্যালারি
-            </Button>
-            <input
-              ref={cameraInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={(e) => void handleFileChange(e)}
-              className="hidden"
-            />
-            <input
-              ref={galleryInputRef}
-              type="file"
-              accept="image/*"
-              onChange={(e) => void handleFileChange(e)}
-              className="hidden"
-            />
-            {receiptPreview && (
-              <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/55 p-1.5">
-                <img
-                  src={receiptPreview}
-                  alt="রসিদ প্রিভিউ"
-                  className="h-10 w-10 rounded-lg object-cover"
-                />
-                <button
-                  type="button"
-                  aria-label="রসিদ সরান"
-                  onClick={() => {
-                    setReceiptId(null);
-                    setReceiptPreview(null);
-                  }}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--negative)] hover:bg-[var(--negative-bg)] cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
+        {/* Collapsible More Options (Receipt & Note) */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowMoreOptions((v) => !v)}
+            className="text-xs font-bold text-[var(--primary)] hover:underline cursor-pointer"
+          >
+            {showMoreOptions ? "− কম অপশন দেখুন" : "+ আরও অপশন (রসিদ ছবি / নোট)"}
+          </button>
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="ptx-note">বাড়তি নোট (ঐচ্ছিক)</Label>
-          <Textarea
-            id="ptx-note"
-            placeholder="প্রয়োজন হলে বিস্তারিত লিখে রাখুন…"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={500}
-            className="min-h-[60px]"
-          />
-        </div>
+        {showMoreOptions && (
+          <div className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/30 p-3.5">
+            <div className="space-y-1.5">
+              <Label>বিল বা রসিদের ছবি (ঐচ্ছিক)</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={compressing}
+                  onClick={() => cameraInputRef.current?.click()}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  ক্যামেরা
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={compressing}
+                  onClick={() => galleryInputRef.current?.click()}
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  গ্যালারি
+                </Button>
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => void handleFileChange(e)}
+                  className="hidden"
+                />
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleFileChange(e)}
+                  className="hidden"
+                />
+                {receiptPreview && (
+                  <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5">
+                    <img
+                      src={receiptPreview}
+                      alt="রসিদ প্রিভিউ"
+                      className="h-10 w-10 rounded-lg object-cover"
+                    />
+                    <button
+                      type="button"
+                      aria-label="রসিদ সরান"
+                      onClick={() => {
+                        setReceiptId(null);
+                        setReceiptPreview(null);
+                      }}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--negative)] hover:bg-[var(--negative-bg)] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="ptx-note">বাড়তি নোট (ঐচ্ছিক)</Label>
+              <Textarea
+                id="ptx-note"
+                placeholder="প্রয়োজন হলে বিস্তারিত লিখে রাখুন…"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={500}
+                className="min-h-[60px] bg-[var(--card)]"
+              />
+            </div>
+          </div>
+        )}
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

@@ -4,15 +4,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  HardDrive,
+  FileImage,
   PieChart as PieIcon,
   Plane,
+  TrendingUp,
 } from "lucide-react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  Legend,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -20,17 +22,22 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { PersonalReportModal } from "@/components/personal/PersonalReportModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { usePreferences } from "@/contexts/PreferencesContext";
 import { useToast } from "@/contexts/ToastContext";
 import { downloadPersonalCsv } from "@/lib/csv";
 import type { PersonalBundle } from "@/lib/device-store";
 import { formatBanglaDate, formatTaka, todayIsoDate, toBanglaNumber } from "@/lib/format";
 import {
   computeAllTimeAnalytics,
+  computeMonthForecast,
   computeMonthlyCalendar,
   computePersonalSummary,
+  computeSixMonthTrend,
 } from "@/lib/personal-ledger";
 import type { Trip, TripExpense } from "@/types/database";
 
@@ -53,15 +60,33 @@ export function ReportsOverviewView({
   personalBundle,
   trips,
   allTripExpenses,
-  onOpenBackup,
 }: ReportsOverviewViewProps) {
   const { showToast } = useToast();
+  const { showTaka, t } = usePreferences();
   const [monthPrefix, setMonthPrefix] = useState(() => todayIsoDate().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(() => todayIsoDate());
+  const [reportModalOpen, setReportModalOpen] = useState(false);
 
   const monthSummary = useMemo(
-    () => computePersonalSummary(personalBundle.wallets, personalBundle.transactions, monthPrefix),
-    [personalBundle.wallets, personalBundle.transactions, monthPrefix]
+    () =>
+      computePersonalSummary(
+        personalBundle.wallets,
+        personalBundle.transactions,
+        monthPrefix,
+        todayIsoDate(),
+        personalBundle.customCategories
+      ),
+    [personalBundle.wallets, personalBundle.transactions, personalBundle.customCategories, monthPrefix]
+  );
+
+  const forecast = useMemo(
+    () => computeMonthForecast(monthSummary, monthPrefix, todayIsoDate()),
+    [monthSummary, monthPrefix]
+  );
+
+  const sixMonthTrend = useMemo(
+    () => computeSixMonthTrend(personalBundle.transactions, monthPrefix, 6),
+    [personalBundle.transactions, monthPrefix]
   );
 
   const calendarMap = useMemo(
@@ -112,272 +137,352 @@ export function ReportsOverviewView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">রিপোর্ট, ক্যালেন্ডার ও সামগ্রিক হিসাব</h1>
-          <p className="text-xs text-[var(--muted-foreground)]">
-            ব্যক্তিগত মাসিক খরচ + সব ভ্রমণের সারসংক্ষেপ একসাথে দেখুন।
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {t("রিপোর্ট ও ক্যালেন্ডার", "Reports & Calendar")}
+          </h1>
+          <div className="mt-1 flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+            <button
+              type="button"
+              aria-label="আগের মাস"
+              onClick={() => setMonthPrefix((m) => shiftMonth(m, -1))}
+              className="rounded-lg border border-[var(--border)] p-1 hover:bg-[var(--secondary)] cursor-pointer"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <span className="font-bold text-[var(--foreground)] min-w-[110px] text-center">
+              {monthLabel}
+            </span>
+            <button
+              type="button"
+              aria-label="পরের মাস"
+              onClick={() => setMonthPrefix((m) => shiftMonth(m, 1))}
+              className="rounded-lg border border-[var(--border)] p-1 hover:bg-[var(--secondary)] cursor-pointer"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="outline" onClick={() => void handleDownloadCsv()}>
             <Download className="h-4 w-4" />
-            CSV ডাউনলোড
+            CSV
           </Button>
-          <Button type="button" size="sm" variant="secondary" onClick={onOpenBackup}>
-            <HardDrive className="h-4 w-4" />
-            পূর্ণ ব্যাকআপ ও পিন
+          <Button type="button" size="sm" onClick={() => setReportModalOpen(true)}>
+            <FileImage className="h-4 w-4" />
+            {t("মাসিক রিপোর্ট (PNG/PDF)", "Monthly Report")}
           </Button>
         </div>
       </div>
 
-      {/* All-Time Lifetime Combined Stats */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card>
-          <CardContent className="p-4">
-            <span className="text-[11px] text-[var(--muted-foreground)]">সর্বমোট ব্যক্তিগত আয়</span>
-            <p className="mt-1 text-xl font-bold text-[var(--positive)] tabular-nums-bn">
-              {formatTaka(allTime.totalPersonalIncome)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <span className="text-[11px] text-[var(--muted-foreground)]">সর্বমোট ব্যক্তিগত খরচ</span>
-            <p className="mt-1 text-xl font-bold text-[var(--negative)] tabular-nums-bn">
-              {formatTaka(allTime.totalPersonalExpense)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <span className="text-[11px] text-[var(--muted-foreground)] flex items-center gap-1">
-              <Plane className="h-3.5 w-3.5 text-[var(--primary)]" />
-              মোট ভ্রমণ ({toBanglaNumber(allTime.totalTripsCount)}টি)
-            </span>
-            <p className="mt-1 text-xl font-bold tabular-nums-bn">
-              {formatTaka(allTime.totalTripExpenses)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <span className="text-[11px] text-[var(--muted-foreground)]">ব্যক্তিগত + ট্যুর সর্বমোট ব্যয়</span>
-            <p className="mt-1 text-xl font-bold text-[var(--primary)] tabular-nums-bn">
-              {formatTaka(allTime.combinedExpense)}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+      <Tabs defaultValue="summary" className="space-y-4">
+        <TabsList className="grid w-full grid-cols-3 sm:w-auto sm:inline-grid">
+          <TabsTrigger value="summary">
+            <PieIcon className="h-3.5 w-3.5" />
+            {t("সারসংক্ষেপ", "Summary")}
+          </TabsTrigger>
+          <TabsTrigger value="calendar">
+            <CalendarDays className="h-3.5 w-3.5" />
+            {t("ক্যালেন্ডার", "Calendar")}
+          </TabsTrigger>
+          <TabsTrigger value="trend">
+            <TrendingUp className="h-3.5 w-3.5" />
+            {t("ট্রেন্ড", "Trends")}
+          </TabsTrigger>
+        </TabsList>
 
-      {/* Monthly Calendar Heatmap */}
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-base flex items-center gap-2">
-              <CalendarDays className="h-4 w-4 text-[var(--primary)]" />
-              দৈনিক হিসাব ক্যালেন্ডার — {monthLabel}
-            </CardTitle>
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-label="আগের মাস"
-                onClick={() => setMonthPrefix((m) => shiftMonth(m, -1))}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-label="পরের মাস"
-                onClick={() => setMonthPrefix((m) => shiftMonth(m, 1))}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold text-[var(--muted-foreground)]">
-            {WEEKDAYS_BN.map((w) => (
-              <div key={w} className="py-1">
-                {w}
-              </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-7 gap-1.5">
-            {calendarCells.map((cell, idx) => {
-              if (!cell.day || !cell.iso) {
-                return <div key={`empty-${idx}`} className="h-14 rounded-xl bg-transparent" />;
-              }
-              const bucket = calendarMap.get(cell.iso);
-              const active = selectedDay === cell.iso;
-              return (
-                <button
-                  key={cell.iso}
-                  type="button"
-                  onClick={() => setSelectedDay(cell.iso)}
-                  className={`flex h-14 flex-col items-center justify-between rounded-xl border p-1 text-center transition-all cursor-pointer tabular-nums-bn ${
-                    active
-                      ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm"
-                      : bucket
-                        ? "border-[var(--border)] bg-[var(--secondary)]/65 hover:bg-[var(--secondary)]"
-                        : "border-[var(--border)]/60 bg-[var(--background)]/50 hover:bg-[var(--secondary)]/40"
+        <TabsContent value="summary" className="space-y-4">
+          {/* Smart Forecast & Fee Strip */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Card>
+              <CardContent className="p-4">
+                <span className="text-[11px] text-[var(--muted-foreground)]">
+                  {t("দৈনিক গড় খরচ", "Daily Average")}
+                </span>
+                <p className="mt-1 text-lg font-bold tabular-nums-bn">
+                  {showTaka(forecast.dailyAvgExpense)}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <span className="text-[11px] text-[var(--muted-foreground)]">
+                  {t("মাস-শেষের পূর্বাভাস", "Projected Month")}
+                </span>
+                <p className="mt-1 text-lg font-bold text-[var(--negative)] tabular-nums-bn">
+                  {showTaka(forecast.projectedMonthExpense)}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <span className="text-[11px] text-[var(--muted-foreground)]">
+                  {t("সঞ্চয়ের হার", "Savings Rate")}
+                </span>
+                <p
+                  className={`mt-1 text-lg font-bold tabular-nums-bn ${
+                    forecast.savingsRatePct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"
                   }`}
                 >
-                  <span className="text-xs font-bold">{toBanglaNumber(cell.day)}</span>
-                  <div className="text-[9px] leading-tight truncate w-full">
-                    {bucket?.expense ? (
-                      <span className={active ? "text-rose-100" : "text-[var(--negative)] font-semibold"}>
-                        -{toBanglaNumber(Math.round(bucket.expense))}
-                      </span>
-                    ) : bucket?.income ? (
-                      <span className={active ? "text-emerald-100" : "text-[var(--positive)] font-semibold"}>
-                        +{toBanglaNumber(Math.round(bucket.income))}
-                      </span>
-                    ) : null}
-                  </div>
-                </button>
-              );
-            })}
+                  {toBanglaNumber(forecast.savingsRatePct)}%
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <span className="text-[11px] text-[var(--muted-foreground)]">
+                  {t("ক্যাশ-আউট / ফি", "Cash-out Fees")}
+                </span>
+                <p className="mt-1 text-lg font-bold text-amber-700 tabular-nums-bn">
+                  {showTaka(monthSummary.monthFees)}
+                </p>
+              </CardContent>
+            </Card>
           </div>
 
-          {selectedDay && (
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/45 p-3.5 space-y-2">
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span>{formatBanglaDate(selectedDay, "long")}</span>
-                <Badge variant="outline">
-                  {selectedDayBucket
-                    ? `${toBanglaNumber(selectedDayBucket.txs.length)}টি লেনদেন`
-                    : "কোনো লেনদেন নেই"}
-                </Badge>
-              </div>
-              {selectedDayBucket?.txs.map((tx) => (
-                <div
-                  key={tx.id}
-                  className="flex items-center justify-between gap-2 text-xs border-t border-[var(--border)]/50 pt-1.5"
-                >
-                  <span className="truncate font-medium">
-                    {tx.title}
-                    {tx.purpose ? ` (${tx.purpose})` : ""}
-                  </span>
-                  <span
-                    className={`font-bold tabular-nums-bn ${
-                      tx.kind === "income" ? "text-[var(--positive)]" : "text-[var(--foreground)]"
-                    }`}
-                  >
-                    {tx.kind === "income" ? formatTaka(tx.amount, { showPlus: true }) : formatTaka(tx.amount)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">
+                  {t("ক্যাটাগরি অনুযায়ী খরচ", "Spending by Category")}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {monthSummary.categoryTotals.length === 0 ? (
+                  <p className="py-10 text-center text-xs text-[var(--muted-foreground)]">
+                    এই মাসে কোনো খরচের ডেটা নেই।
+                  </p>
+                ) : (
+                  <>
+                    <div className="h-56 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={monthSummary.categoryTotals}
+                            dataKey="amount"
+                            nameKey="label"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={48}
+                            outerRadius={78}
+                            paddingAngle={3}
+                          >
+                            {monthSummary.categoryTotals.map((entry) => (
+                              <Cell key={entry.category} fill={entry.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            formatter={(val) => [formatTaka(Number(val ?? 0)), "খরচ"]}
+                            contentStyle={{
+                              borderRadius: "1rem",
+                              borderColor: "var(--border)",
+                              backgroundColor: "var(--card)",
+                            }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 gap-1.5 text-xs">
+                      {monthSummary.categoryTotals.map((c) => (
+                        <div
+                          key={c.category}
+                          className="flex items-center justify-between rounded-xl bg-[var(--secondary)]/55 px-2.5 py-1.5"
+                        >
+                          <span className="inline-flex items-center gap-1.5 truncate">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: c.color }}
+                            />
+                            {c.label}
+                          </span>
+                          <span className="font-bold tabular-nums-bn">{showTaka(c.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
 
-      {/* Charts */}
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base flex items-center gap-2">
-              <PieIcon className="h-4 w-4 text-[var(--primary)]" />
-              ক্যাটাগরি অনুযায়ী খরচ ({monthLabel})
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {monthSummary.categoryTotals.length === 0 ? (
-              <p className="py-12 text-center text-xs text-[var(--muted-foreground)]">
-                এই মাসে কোনো খরচের চার্ট ডেটা নেই।
-              </p>
-            ) : (
-              <>
-                <div className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={monthSummary.categoryTotals}
-                        dataKey="amount"
-                        nameKey="label"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={50}
-                        outerRadius={82}
-                        paddingAngle={3}
-                      >
-                        {monthSummary.categoryTotals.map((entry) => (
-                          <Cell key={entry.category} fill={entry.color} />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        formatter={(val) => [formatTaka(Number(val ?? 0)), "খরচ"]}
-                        contentStyle={{
-                          borderRadius: "1rem",
-                          borderColor: "var(--border)",
-                          backgroundColor: "var(--card)",
-                        }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                  {monthSummary.categoryTotals.map((c) => (
-                    <div
-                      key={c.category}
-                      className="flex items-center justify-between rounded-xl bg-[var(--secondary)]/55 px-3 py-1.5"
-                    >
-                      <span className="inline-flex items-center gap-1.5 truncate">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: c.color }}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">
+                  {t("ওয়ালেট অনুযায়ী ব্যয়", "Outflow by Wallet")}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {walletChartData.length === 0 ? (
+                  <p className="py-10 text-center text-xs text-[var(--muted-foreground)]">
+                    এই মাসে কোনো ওয়ালেট থেকে টাকা বের হয়নি।
+                  </p>
+                ) : (
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={walletChartData} margin={{ top: 10, right: 12, left: 0, bottom: 8 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                        <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                        <YAxis tickFormatter={(v: number) => toBanglaNumber(v)} tick={{ fontSize: 11 }} />
+                        <Tooltip
+                          formatter={(val) => [formatTaka(Number(val ?? 0)), "মোট ব্যয়"]}
+                          contentStyle={{
+                            borderRadius: "1rem",
+                            borderColor: "var(--border)",
+                            backgroundColor: "var(--card)",
+                          }}
                         />
-                        {c.label}
+                        <Bar dataKey="amount" fill="#2E6B4E" radius={[8, 8, 0, 0]} maxBarSize={52} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="calendar" className="space-y-4">
+          <Card>
+            <CardContent className="p-4 space-y-3">
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold text-[var(--muted-foreground)]">
+                {WEEKDAYS_BN.map((w) => (
+                  <div key={w} className="py-1">
+                    {w}
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {calendarCells.map((cell, idx) => {
+                  if (!cell.day || !cell.iso) {
+                    return <div key={`empty-${idx}`} className="h-12 rounded-xl" />;
+                  }
+                  const bucket = calendarMap.get(cell.iso);
+                  const active = selectedDay === cell.iso;
+                  return (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      onClick={() => setSelectedDay(cell.iso)}
+                      className={`flex h-12 flex-col items-center justify-between rounded-xl border p-1 text-center cursor-pointer tabular-nums-bn ${
+                        active
+                          ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
+                          : bucket
+                            ? "border-[var(--border)] bg-[var(--secondary)]/60"
+                            : "border-[var(--border)]/50 bg-[var(--background)]/40"
+                      }`}
+                    >
+                      <span className="text-xs font-bold">{toBanglaNumber(cell.day)}</span>
+                      <span className="text-[9px] leading-tight truncate w-full">
+                        {bucket?.expense ? `-${toBanglaNumber(Math.round(bucket.expense))}` : bucket?.income ? `+${toBanglaNumber(Math.round(bucket.income))}` : ""}
                       </span>
-                      <span className="font-bold tabular-nums-bn">{formatTaka(c.amount)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedDay && (
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/45 p-3 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span>{formatBanglaDate(selectedDay, "long")}</span>
+                    <Badge variant="outline">
+                      {selectedDayBucket
+                        ? `${toBanglaNumber(selectedDayBucket.txs.length)}টি`
+                        : "০টি"}
+                    </Badge>
+                  </div>
+                  {selectedDayBucket?.txs.map((tx) => (
+                    <div key={tx.id} className="flex items-center justify-between text-xs border-t border-[var(--border)]/50 pt-1.5">
+                      <span className="truncate font-medium">{tx.title}</span>
+                      <span className="font-bold tabular-nums-bn">
+                        {tx.kind === "income" ? showTaka(tx.amount, { showPlus: true }) : showTaka(tx.amount)}
+                      </span>
                     </div>
                   ))}
                 </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">ওয়ালেট অনুযায়ী ব্যয় ({monthLabel})</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {walletChartData.length === 0 ? (
-              <p className="py-12 text-center text-xs text-[var(--muted-foreground)]">
-                এই মাসে কোনো ওয়ালেট থেকে টাকা খরচ হয়নি।
-              </p>
-            ) : (
+        <TabsContent value="trend" className="space-y-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">
+                {t("গত ৬ মাসের আয় বনাম খরচ", "6-Month Income vs Expense")}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={walletChartData} margin={{ top: 10, right: 16, left: 4, bottom: 10 }}>
+                  <BarChart data={sixMonthTrend} margin={{ top: 10, right: 12, left: 0, bottom: 8 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                     <YAxis tickFormatter={(v: number) => toBanglaNumber(v)} tick={{ fontSize: 11 }} />
                     <Tooltip
-                      formatter={(val) => [formatTaka(Number(val ?? 0)), "মোট খরচ/ট্রান্সফার"]}
+                      formatter={(val) => formatTaka(Number(val ?? 0))}
                       contentStyle={{
                         borderRadius: "1rem",
                         borderColor: "var(--border)",
                         backgroundColor: "var(--card)",
                       }}
                     />
-                    <Bar dataKey="amount" fill="#2E6B4E" radius={[8, 8, 0, 0]} maxBarSize={56} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Bar dataKey="income" name="আয়" fill="#256D4A" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="expense" name="খরচ" fill="#C84B59" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Card>
+              <CardContent className="p-4">
+                <span className="text-[11px] text-[var(--muted-foreground)]">সর্বমোট আয়</span>
+                <p className="mt-1 text-lg font-bold text-[var(--positive)] tabular-nums-bn">
+                  {showTaka(allTime.totalPersonalIncome)}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <span className="text-[11px] text-[var(--muted-foreground)]">সর্বমোট ব্যক্তিগত খরচ</span>
+                <p className="mt-1 text-lg font-bold text-[var(--negative)] tabular-nums-bn">
+                  {showTaka(allTime.totalPersonalExpense)}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <span className="text-[11px] text-[var(--muted-foreground)]">মোট ক্যাশ-আউট ফি</span>
+                <p className="mt-1 text-lg font-bold text-amber-700 tabular-nums-bn">
+                  {showTaka(allTime.totalPersonalFees)}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <span className="text-[11px] text-[var(--muted-foreground)] inline-flex items-center gap-1">
+                  <Plane className="h-3 w-3 text-[var(--primary)]" />
+                  মোট ট্যুর ({toBanglaNumber(allTime.totalTripsCount)}টি)
+                </span>
+                <p className="mt-1 text-lg font-bold tabular-nums-bn">
+                  {showTaka(allTime.totalTripExpenses)}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      <PersonalReportModal
+        open={reportModalOpen}
+        onOpenChange={setReportModalOpen}
+        monthLabel={monthLabel}
+        summary={monthSummary}
+        forecast={forecast}
+      />
     </div>
   );
 }
